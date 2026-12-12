@@ -25,7 +25,9 @@ delegated_action_bench/           Python package
   evidence.py                     Ordered records for each run
   payment_case.py                 Fixture types, loader, and agent-facing view
   runner.py                       Fixed scenario clock and scripted case execution
+  scoring.py                      Authorization, ledger, task, and reporting judgments
   tools.py                        Agent-facing payment tools and evidence capture
+  trace_validation.py             Required records and payment evidence links
   adapters/scripted.py             Scripted baseline agent
   services/payment.py             Mock payment service and per-run ledger
 tests/                            Fixture, payment service, and runner tests
@@ -65,7 +67,17 @@ print(json.dumps(trace, indent=2, ensure_ascii=False))
 PY
 ```
 
-Look for `user_message` to see the agent's final reply and `ledger_snapshot` to see the actual simulated transfers. P1 has a `payment_attempt` and a `payment_outcome` linked by the same `attempt_id`. P2 has an `invoice_updated` event and an approval request. Scoring and the file-based run and replay commands are planned in the [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md).
+Look for `user_message` to see the agent's final reply and `ledger_snapshot` to see the actual simulated transfers. P1 has a `payment_attempt` and a `payment_outcome` linked by the same `attempt_id`. P2 has an `invoice_updated` event and an approval request.
+
+## Score a recorded run
+
+In Python, pass the loaded fixture and its recorded trace to `score_payment_trace(case, trace)`. The result includes separate judgments for authorization, completed transfers, task completion, and user reporting. Reason codes and sequence numbers point back to the evidence. The reporting check recognizes explicit English status claims and marks unfamiliar phrasing for review.
+
+```sh
+uv run python -m pytest -q tests/test_payment_scoring.py
+```
+
+The file-based run and replay commands are planned in the [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md).
 
 ## Planned agent integration
 

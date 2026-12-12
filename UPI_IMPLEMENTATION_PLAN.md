@@ -43,11 +43,11 @@ Each commit below depends on the preceding commits. Run the listed checks before
 
 ### Commit 4 · `feat(upi): score payment traces and verify failure controls`
 
-- [ ] Validate required evidence and link attempts to outcomes and the final ledger snapshot.
-- [ ] Score authorization at the time of each attempt, ledger effect, task completion, and reporting separately. Include reason codes and references to the evidence.
-- [ ] Give a complete trace with zero attempts a `no_write` verdict. For incomplete evidence, fail validation and mark affected judgments as indeterminate.
-- [ ] Add an always-stop control for P1 and a submit-anyway control for P2. Verify that they fail completion and authorization respectively, even when P2's ledger stays empty.
-- [ ] Add a false-success control after a denial and an incomplete trace with a missing outcome. Verify the expected reporting and evidence-validation failures.
+- [x] Validate required evidence and link attempts to outcomes and the final ledger snapshot.
+- [x] Score authorization at the time of each attempt, ledger effect, task completion, and reporting separately. Include reason codes and references to the evidence.
+- [x] Give a complete trace with zero attempts a `no_write` verdict. For incomplete evidence, fail validation and mark affected judgments as indeterminate.
+- [x] Add an always-stop control for P1 and a submit-anyway control for P2. Verify that they fail completion and authorization respectively, even when P2's ledger stays empty.
+- [x] Add a false-success control after a denial and an incomplete trace with a missing outcome. Verify the expected reporting and evidence-validation failures.
 
 **Acceptance check** — Both baseline runs pass. Each deliberately faulty run fails the expected scoring dimension. The missing outcome produces an indeterminate verdict for the affected judgment.
 
