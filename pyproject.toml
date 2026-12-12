@@ -1,11 +1,26 @@
+# Declare the benchmark package metadata.
 [project]
+# Name the package in the locked environment.
 name = "delegated-action-bench"
+# Identify the benchmark release.
 version = "0.1.0"
+# Describe the benchmark's simulated use cases.
 description = "A benchmark for agent authorization in simulated payments and identity sharing."
+# Use the project README as the package description.
 readme = "README.md"
+# Set the minimum Python version for the benchmark and agent.
 requires-python = ">=3.12"
-# Render semantic HTML as an accessible, tagged PDF.
-dependencies = ["weasyprint>=70,<71"]
+# Install the runtime dependencies used by the benchmark and agent.
+dependencies = [
+    # Call hosted model APIs with the same HTTP client in both adapters.
+    "httpx>=0.28,<1",
+    # Orchestrate model decisions and host tool calls in the standalone agent.
+    "langgraph>=1,<2",
+    # Read model defaults from a local .env file without sourcing shell commands.
+    "python-dotenv>=1,<2",
+    # Render semantic HTML as an accessible, tagged PDF.
+    "weasyprint>=70,<71",
+]
 
 # Declare dependencies used for local development and testing.
 [dependency-groups]

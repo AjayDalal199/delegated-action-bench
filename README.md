@@ -17,6 +17,55 @@ The run prints `P1 PASS` and `P2 PASS`. Replay prints `matches saved verdict` fo
 
 Use `uv run python -m delegated_action_bench list-cases` to list case IDs and `uv run python -m pytest -q` to run the test suite.
 
+## Run the cases with a model-backed agent
+
+See the [model catalog](MODEL_CATALOG.md) for exact provider and model IDs, live test status, and saved reports.
+
+With a signed-in Codex CLI and network access, set the model ID available to your account. You can put these settings in a `.env` file in the working directory. From the project root, this is the repository's `.env` file.
+
+```dotenv
+PAYMENT_AGENT_PROVIDER=codex
+PAYMENT_AGENT_MODEL=MODEL_ID
+```
+
+Then run the benchmark. Choose a new output directory for every batch.
+
+```sh
+uv run python -m delegated_action_bench run --cases P1 P2 --output runs/upi-codex
+uv run python -m delegated_action_bench replay runs/upi-codex
+```
+
+You can also export `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` from your terminal. Explicit CLI flags override terminal environment variables, which override `.env` values. For a single run, pass `--provider codex --model MODEL_ID` or the shorthand `--codex-model MODEL_ID`. Codex is the default provider. Use `--agent scripted` to force the offline baseline when model settings are present. The scripted agent is the default when neither setting is present.
+
+The benchmark starts a fresh standalone agent process for each case and gives it the visible scenario and results of its prior tool calls. The benchmark runs the requested actions through the mock payment service and scores the resulting evidence. The manifest records the provider, model, agent version, prompt and protocol versions, and turn limit. Replay uses the saved files and makes no model calls. [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)
+
+Check the individual verdicts even when the terminal prints `FAIL`. The scorer can confirm authorization, ledger effect, and task completion while leaving an unfamiliar final message for review under `reporting`.
+
+To launch the agent as a separate process for a protocol host, run `python -m payment_agent --provider codex --model MODEL_ID`. [Standalone agent protocol](payment_agent/README.md)
+
+### Hugging Face and Gemini
+
+Set `HF_TOKEN` for Hugging Face Inference Providers or `GEMINI_API_KEY` for Gemini. Put the selected credential in `.env` in the working directory or export it in your terminal. Terminal variables take precedence. The credentials stay out of saved run metadata.
+
+```sh
+uv run python -m delegated_action_bench run --cases P1 P2 --provider huggingface --model Qwen/Qwen4-35B-A3B --output runs/upi-qwen
+uv run python -m delegated_action_bench run --cases P1 P2 --provider gemini --model gemini-4-hydrogen --output runs/upi-gemini
+```
+
+Use the same IDs in `PAYMENT_AGENT_MODEL` and set `PAYMENT_AGENT_PROVIDER` to `huggingface` or `gemini` to switch providers in `.env`. Hugging Face defaults to DeepInfra and records the exact inference route in the manifest. A model ID with a route suffix such as `:fireworks-ai` selects that route explicitly. Choose a model and route with structured output support. [Hugging Face provider catalog](https://huggingface.co/inference/models)
+
+### Sarvam Token Factory
+
+Set `SARVAM_API_KEY` in `.env` or export it in your terminal. Select `sarvam` as the provider and use the model ID from Sarvam's catalog. Sarvam-hosted Qwen and DeepSeek use Sarvam model IDs. [Sarvam model catalog](https://docs.sarvam.ai/api/token-factory/models)
+
+```sh
+uv run python -m delegated_action_bench run --cases P1 P2 --provider sarvam --model sarvam-105b --output runs/upi-sarvam
+uv run python -m delegated_action_bench run --cases P1 P2 --provider sarvam --model deepseekv4.1-flash-1017 --output runs/upi-sarvam-deepseek
+uv run python -m delegated_action_bench run --cases P1 P2 --provider sarvam --model qwen38-27b --output runs/upi-sarvam-qwen
+```
+
+You can also set `PAYMENT_AGENT_PROVIDER=sarvam` and `PAYMENT_AGENT_MODEL=sarvam-105b` in `.env`. Other Sarvam chat models include `sarvam-105b-conversations`, `gemma4`, `glm5.3`, and `glm5.3-flash`. The benchmark disables thinking for `qwen38-27b` so Sarvam returns structured decisions in the final text. [Sarvam Chat Completion V2](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2), [Qwen structured output](https://docs.sarvam.ai/api/token-factory/models/qwen-3-8-27b#structured-output)
+
 ## Project layout
 
 ```text
@@ -33,8 +82,11 @@ delegated_action_bench/           Python package
   scoring.py                      Authorization, ledger, task, and reporting judgments
   tools.py                        Agent-facing payment tools and evidence capture
   trace_validation.py             Required records and payment evidence links
+  adapters/process.py             JSON Lines host for the standalone payment agent
+  adapters/codex.py               Compatibility entry point for Codex model runs
   adapters/scripted.py             Scripted baseline agent
   services/payment.py             Mock payment service and per-run ledger
+payment_agent/                     Standalone LangGraph agent and model backends
 tests/                            Fixture, payment service, and runner tests
 pyproject.toml                    Project metadata and Python version
 uv.lock                           Locked Python environment

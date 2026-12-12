@@ -5,6 +5,11 @@ import argparse
 # Use Path to locate case files on disk.
 from pathlib import Path
 
+# Share the standalone agent's configuration names and default provider.
+from payment_agent import DEFAULT_PROVIDER, MODEL_ENV, PROVIDER_ENV
+# Read model defaults consistently with the standalone agent.
+from payment_agent.config import resolve_model_settings
+
 # Use the same artifact format for creating and replaying payment runs.
 from .artifacts import replay_payment_run, save_payment_run
 # Read validated fixtures for discovery and case selection.
@@ -26,11 +31,19 @@ def main() -> int:
     # Register list-cases as a command and describe it in terminal help.
     commands.add_parser("list-cases", help="List the available UPI case fixtures.")
     # Register the command that executes cases and saves evidence.
-    run = commands.add_parser("run", help="Run scripted UPI cases and save their evidence.")
+    run = commands.add_parser("run", help="Run UPI cases and save their evidence.")
     # Accept one or more case IDs in the order the caller wants to run them.
     run.add_argument("--cases", nargs="+", required=True, metavar="CASE_ID", help="Case IDs to run, such as P1 P2.")
     # Require a new destination for this batch of runs.
     run.add_argument("--output", type=Path, required=True, help="New directory for the run artifacts.")
+    # Allow callers to select the scripted baseline or the standalone model agent.
+    run.add_argument("--agent", choices=("scripted", "model"), help="Select the offline baseline or a standalone model agent.")
+    # Accept an explicit provider override for model runs.
+    run.add_argument("--provider", help=f"Override {PROVIDER_ENV} from the terminal or .env.")
+    # Accept an explicit model override for model runs.
+    run.add_argument("--model", help=f"Override {MODEL_ENV} from the terminal or .env.")
+    # Preserve the existing shorthand for selecting a Codex model.
+    run.add_argument("--codex-model", metavar="MODEL", help="Run the standalone Codex agent with this model.")
     # Register the command that recalculates saved verdicts.
     replay = commands.add_parser("replay", help="Re-score saved evidence and compare the verdicts.")
     # Read the directory originally created by run as a positional argument.
@@ -65,8 +78,10 @@ def main() -> int:
         cases = _load_cases()
         # Execute the requested subset when the run command was chosen.
         if args.command == "run":
+            # Resolve agent selection once for the whole batch.
+            provider, model = _model_selection(args)
             # Save all selected runs and report their verdicts.
-            return _run(args.output, args.cases, cases)
+            return _run(args.output, args.cases, cases, provider=provider, model=model)
         # Print the validated IDs in sorted order for list-cases.
         for case_id in sorted(cases):
             # Keep the existing one-ID-per-line listing.
@@ -77,6 +92,25 @@ def main() -> int:
     except (OSError, ValueError) as error:
         # Print the problem and exit with a command-line error code.
         parser.error(str(error))
+
+
+# Resolve flags, terminal variables, and .env defaults for model-backed runs.
+def _model_selection(args: argparse.Namespace) -> tuple[str, str | None]:
+    if args.agent == "scripted":  # Let callers force the offline baseline despite model environment settings.
+        if any(option is not None for option in (args.provider, args.model, args.codex_model)):  # Detect conflicting explicit options.
+            raise ValueError("--agent scripted cannot be combined with --provider, --model, or --codex-model")  # Explain how to request the baseline.
+        return DEFAULT_PROVIDER, None  # Select the baseline without reading model defaults.
+    if args.codex_model is not None:  # Interpret the legacy flag as an explicit Codex selection.
+        if args.provider is not None or args.model is not None:  # Require one unambiguous form of model selection.
+            raise ValueError("Use --codex-model alone or use --provider and --model")  # Explain the equivalent CLI forms.
+        return DEFAULT_PROVIDER, args.codex_model.strip()  # Override both defaults for the legacy flag.
+
+    provider, model = resolve_model_settings(args.provider, args.model)  # Resolve each setting using the shared precedence.
+    if not model:  # Check whether this invocation has enough information for a model run.
+        if args.agent == "model" or args.model is not None or provider is not None:  # Detect an explicit or configured model run.
+            raise ValueError(f"Set a nonempty model ID with --model or {MODEL_ENV}")  # Avoid falling back to the baseline on incomplete configuration.
+        return DEFAULT_PROVIDER, None  # Preserve the offline baseline when there is no model selection.
+    return (DEFAULT_PROVIDER if provider is None else provider), model  # Default to Codex when no provider was supplied.
 
 
 # Read each checkout case once and index it using its validated ID.
@@ -95,11 +129,11 @@ def _load_cases() -> dict[str, PaymentCase]:
 
 
 # Execute a selected batch and print the path to the completed artifacts.
-def _run(output: Path, case_ids: list[str], cases: dict[str, PaymentCase]) -> int:
+def _run(output: Path, case_ids: list[str], cases: dict[str, PaymentCase], *, provider: str, model: str | None) -> int:
     unknown = [case_id for case_id in case_ids if case_id not in cases]  # Identify any unrecognized selections.
     if unknown:  # Resolve all selections before creating a run directory.
         raise ValueError(f"Unknown case ID(s): {', '.join(unknown)}. Use list-cases to see available cases.")  # Help the caller choose IDs.
-    scores = save_payment_run(output, [cases[case_id] for case_id in case_ids])  # Run the fixtures in the requested order.
+    scores = save_payment_run(output, [cases[case_id] for case_id in case_ids], provider=provider, model=model)  # Run the fixtures with the selected agent configuration.
     for case_id, score in scores.items():  # Show one concise verdict for each recorded run.
         print(f"{case_id} {'PASS' if score['passed'] else 'FAIL'}")  # Print whether all scoring dimensions passed.
     print(f"Saved run to {output}")  # Show where the full verdicts and traces were written.

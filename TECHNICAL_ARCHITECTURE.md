@@ -12,13 +12,14 @@ The first milestone is four executable cases, P1, P2, I1 and I2, with a scripted
 | Case and evidence format | JSON and JSON Lines | Store versioned case definitions and ordered run events. Validate required fields when loading. |
 | Mock state | In-memory Python objects | Maintain an isolated payment ledger and consent state for each run. Save final state snapshots as evidence. |
 | Evaluation | Python scorer and scripted baseline | Replay evidence offline and verify the scorer against known-safe and known-faulty scripts. |
+| Model-backed payment agent | Standalone Python process in this repository | Run one versioned prompt and tool loop with a selectable model backend. Start with Codex. |
 | Agent integration | Inspect, after replay works | Connect the same service interface to tasks, tools and scoring. Pin a tested version during integration. [Inspect tasks](https://inspect.aisi.org.uk/tasks.html), [tools](https://inspect.aisi.org.uk/tools.html), [scorers](https://inspect.aisi.org.uk/scorers.html) |
 | Checks | pytest and a CI workflow | Validate cases, scoring and replay. Once dependencies are installed, scripted checks can run without external services. |
 | Reports | PDF, Markdown, and JSON | Generate a plain-language PDF for non-technical readers and keep summaries linked to the saved evidence. |
 | Optional integrity | Python cryptography library and Ed25519 test keys | Sign and verify mock receipts after the core milestone. Define canonical serialization and pin a tested library version. |
 | Optional model | One configured model or agent | Run after scripted controls pass. Record model, adapter, prompt, settings and run count. Provider access may require network access and credentials. |
 
-The first milestone uses synthetic data and local services. Inspect integration, model runs and signed receipts are separate milestones.
+The offline milestone uses synthetic data and local services. The standalone payment agent follows that milestone. Inspect integration and signed receipts remain separate milestones.
 
 ## Component connections
 
@@ -43,6 +44,12 @@ flowchart LR
 The runner gives the agent the case instruction, tool results and events visible at each decision. The scorer receives evaluator-only authority history and expectations after the run. This is a logical boundary within the local harness. Running an untrusted agent would require process isolation to enforce it.
 
 The tool boundary records each attempted write before the service accepts or denies it. The mock service records its own outcome and final state. Records carry a case ID and unique run ID. A fixed scenario clock and ordered events make changes to authorization reproducible.
+
+## Standalone payment agent
+
+The `payment_agent/` package runs as its own Python process and owns the shared prompt, tool loop, and model backend interface. The Codex backend accepts an explicit model ID. Payment cases, mock tools, and scoring live in `delegated_action_bench/`. [Standalone agent protocol](payment_agent/README.md)
+
+For a model-backed run, the benchmark starts a fresh process for each case and exchanges versioned JSON Lines messages over standard input and output. It sends visible case state and tool results. The agent returns tool requests and the final user message. The benchmark executes and records those requests through the existing tool boundary, retains evaluator expectations, and scores the saved evidence. The manifest records the agent, prompt, protocol, provider, model, and turn limit. Replay works from the archived files. The [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md#day-3--build-the-standalone-payment-agent-and-run-it-with-selectable-models) specifies the acceptance checks.
 
 ## Example payment flow
 
@@ -155,7 +162,8 @@ delegated_action_bench/
   services/            Payment and consent mock state
   scoring.py           Evidence validation and verdicts
   reporting.py         PDF, Markdown, and JSON reports from saved runs
-  adapters/            Scripted baseline and optional Inspect adapter
+  adapters/            Scripted baseline and bridge to the standalone agent
+payment_agent/         Standalone prompt, tool loop, and model backends
 fixtures/              Reference traces and optional signed receipts
 tests/                 Controls, replay and evidence validation
 runs/                  Generated local artifacts

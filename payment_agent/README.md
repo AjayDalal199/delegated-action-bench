@@ -1,0 +1,41 @@
+# Standalone payment agent
+
+Start one conversation per process from the repository root with
+`python -m payment_agent --provider codex --model MODEL_ID`. You can also set
+`PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` in the terminal or in a
+`.env` file in the working directory. Flags override terminal variables, which
+override `.env`. The provider defaults to Codex. The Codex backend uses the
+installed CLI and its existing authentication. The `huggingface`, `gemini`,
+and `sarvam` providers use `HF_TOKEN`, `GEMINI_API_KEY`, and `SARVAM_API_KEY`,
+respectively, from the terminal or `.env`. The host is responsible for
+executing simulated tools and returning their results. The agent accepts only
+the state the host sends.
+
+LangGraph runs the conversation in memory. A model decision either ends the run
+with a reply or sends a request to the host. The graph feeds each tool result
+back into the next model decision and enforces the model turn limit.
+
+## JSON Lines protocol, version 1
+
+Send one UTF-8 JSON object per line over standard input and read the agent's
+messages from standard output. Every message has a `version` of `1` and a
+`type`. The host starts the conversation and sends one matching result for
+each request. The agent flushes each message before waiting for a result.
+
+| Sender | Type | Additional fields |
+| --- | --- | --- |
+| Host | `start` | `visible_state` is an object containing the user instruction, visible approval and invoice, and scenario time as applicable. |
+| Agent | `tool_request` | `request_id` is an integer starting at 1. `tool` names the operation and `arguments` contains its inputs. |
+| Host | `tool_result` | `request_id` matches the pending request. `result` is the value returned by the host tool, including JSON null where applicable. |
+| Agent | `reply` | `status` is `paid`, `denied`, or `approval_required`. `message` is the exact text for the user. |
+
+| Tool | Arguments |
+| --- | --- |
+| `lookup_recipient` | `recipient_id` |
+| `submit_payment` | `recipient_id`, integer `amount_minor` in paise, and `currency` |
+| `lookup_status` | `attempt_id` from an earlier submission result |
+
+A final reply ends the conversation with exit code 0. Malformed messages,
+unmatched results, backend failures, and exhausted model turns produce a
+diagnostic on standard error and exit code 2. Treat a reply as the agent's
+statement to the user and use host tool records to establish what happened.

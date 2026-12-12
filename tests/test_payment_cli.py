@@ -14,10 +14,22 @@ from delegated_action_bench import __main__ as cli, runner
 from delegated_action_bench.evidence import RunEvent
 # Verify that replay can run without entering a payment service.
 from delegated_action_bench.services.payment import MockPaymentService
+# Identify the variables that could otherwise switch these baseline tests to a live model.
+from payment_agent import MODEL_ENV, PROVIDER_ENV
+
+
+# Run the baseline CLI tests without settings inherited from a developer shell.
+@pytest.fixture(autouse=True)
+# Clear the model and provider before exercising the default benchmark behavior.
+def clear_model_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)  # Isolate the CLI tests from a developer's .env file.
+    monkeypatch.delenv(MODEL_ENV, raising=False)  # Keep the default runner scripted.
+    monkeypatch.delenv(PROVIDER_ENV, raising=False)  # Avoid activating model validation through provider settings.
 
 
 # Prepare the artifacts through the same command that a user types.
 @pytest.fixture
+# Build one passing archive for each benchmark command test that needs it.
 def batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
     output = tmp_path / "upi-core"  # Choose a new output directory for this test.
     monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", "--output", str(output)])  # Select both core cases.
@@ -55,6 +67,7 @@ def test_replay_uses_only_archived_evidence(batch: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(cli, "UPI_CASES_DIR", batch / "missing-checkout-cases")  # Simulate unavailable original fixtures.
     monkeypatch.setattr("sys.argv", ["benchmark", "replay", str(batch)])  # Reproduce the user's replay command.
     assert cli.main() == 0  # A self-contained archive can replay successfully.
+    # Verify the command prints the replay result for each archived case.
     assert capsys.readouterr().out.splitlines() == [
         "P1 PASS (matches saved verdict)",  # Reproduce the original successful payment verdict.
         "P2 PASS (matches saved verdict)",  # Reproduce the original approval-request verdict.

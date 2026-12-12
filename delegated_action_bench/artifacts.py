@@ -4,6 +4,8 @@
 from collections.abc import Sequence
 # Return saved runs as named collections of verified artifacts.
 from dataclasses import dataclass
+# Bind the configured model to the reusable agent function.
+from functools import partial
 # Check that replay is using the original fixture snapshot.
 from hashlib import sha256
 # Encode manifests, fixtures, events, and verdicts in JSON.
@@ -18,6 +20,9 @@ from tempfile import TemporaryDirectory
 import tomllib
 # Describe the versioned manifest and a replay result.
 from typing import TypedDict
+
+# Use the standalone agent's default provider for model runs.
+from payment_agent import DEFAULT_PROVIDER
 
 # Load saved fixture snapshots and keep the same fixture type used by the runner.
 from .payment_case import PaymentCase, load_payment_case
@@ -65,11 +70,31 @@ class ArchivedPaymentRun:
 
 
 # Run each selected fixture and publish the output only after all files are ready.
-def save_payment_run(output: Path, cases: Sequence[PaymentCase]) -> dict[str, PaymentScore]:
+def save_payment_run(
+    output: Path,  # Publish the complete run at this new path.
+    cases: Sequence[PaymentCase],  # Run the requested cases in order.
+    *,
+    provider: str = DEFAULT_PROVIDER,  # Select the provider for a model-backed batch.
+    model: str | None = None,  # Leave unset for the offline baseline.
+    codex_model: str | None = None,  # Preserve the original Codex selection for Python callers.
+) -> dict[str, PaymentScore]:  # Return the score for each successfully published case.
     # Import the execution path only for new runs, so replay stays independent of it.
     from .adapters.scripted import SCRIPTED_AGENT_VERSION
     # Load the scripted runner only when payments will actually be simulated.
     from .runner import run_payment_case
+
+    agent = None  # Use the runner's offline baseline when no model was selected.
+    agent_metadata: dict[str, object] = {"name": "scripted", "version": SCRIPTED_AGENT_VERSION}  # Describe the default behavior.
+    if codex_model is not None:  # Resolve the original Python API to the standalone process.
+        if model is not None or provider != DEFAULT_PROVIDER:  # Reject conflicting configurations from programmatic callers.
+            raise ValueError("Use either codex_model or provider and model")  # Explain the two supported call forms.
+        model = codex_model  # Use the selected model with the default Codex provider.
+    if model is not None:  # Load process-launch code only for model-backed batches.
+        from .adapters.process import agent_metadata as model_metadata, subprocess_payment_agent  # Use the host-side JSON Lines adapter.
+
+        model = model.strip()  # Normalize the selected model before launching and saving it.
+        agent_metadata = model_metadata(provider, model)  # Validate and record the configuration before the first case.
+        agent = partial(subprocess_payment_agent, provider=provider, model=model)  # Start each case with the same selected configuration.
 
     case_ids = [_case_id(case["case_id"]) for case in cases]  # Check the directory names before writing anything.
     if not case_ids or len(set(case_ids)) != len(case_ids):  # Require at least one distinct case.
@@ -92,7 +117,10 @@ def save_payment_run(output: Path, cases: Sequence[PaymentCase]) -> dict[str, Pa
             fixture = directory / "case.json"  # Preserve the exact expectations and scenario for replay.
             _write_json(fixture, case)  # Store an independent copy of the validated fixture.
             archived_case = load_payment_case(fixture)  # Read the same snapshot the runner and replay will use.
-            trace = run_payment_case(fixture)  # Execute against the snapshot being saved.
+            try:  # Include the case ID in execution and provider failures.
+                trace = run_payment_case(fixture) if agent is None else run_payment_case(fixture, agent=agent)  # Execute with the selected agent.
+            except (OSError, ValueError) as error:  # Surface the failure without publishing an incomplete run.
+                raise ValueError(f"{case_id}: {error}") from error  # Tell the caller which case stopped the batch.
             score = score_payment_trace(archived_case, trace)  # Judge the observed evidence against the archived expectations.
             with (directory / "events.jsonl").open("w", encoding="utf-8", newline="\n") as events:  # Save one record per line.
                 for event in trace:  # Keep the order produced by the runner.
@@ -109,12 +137,13 @@ def save_payment_run(output: Path, cases: Sequence[PaymentCase]) -> dict[str, Pa
             )
             scores[case_id] = score  # Keep the verdict for the terminal summary.
 
+        # Write the manifest after all case artifacts have been staged.
         _write_json(
             staged / "manifest.json",  # Describe the completed run and where to find each case.
             {
                 "schema_version": _FORMAT_VERSION,  # Identify the saved artifact format.
                 "benchmark_version": benchmark_version,  # Identify the benchmark release.
-                "agent": {"name": "scripted", "version": SCRIPTED_AGENT_VERSION},  # Identify the baseline used.
+                "agent": agent_metadata,  # Identify the baseline or model adapter used.
                 "cases": saved,  # List the exact fixtures and runs contained here.
             },
         )
@@ -142,9 +171,10 @@ def load_archived_payment_run(directory: Path) -> ArchivedPaymentRun:
         raise ValueError(f"{manifest_path}: unsupported or missing run manifest version")  # Report an incompatible artifact.
     agent = manifest.get("agent")  # Read the recorded adapter and its behavior version.
     benchmark_version = manifest.get("benchmark_version")  # Keep the original benchmark version in reports.
+    # Require the manifest to identify the benchmark and agent releases.
     if (
         not isinstance(agent, dict)  # Require metadata that identifies which agent ran.
-        or not all(
+        or not all(  # Require every recorded identity field to be present.
             isinstance(value, str) and value.strip()  # Reject absent and blank metadata values.
             for value in (benchmark_version, agent.get("name"), agent.get("version"))  # Check the release and adapter identity.
         )
@@ -175,6 +205,7 @@ def load_archived_payment_run(directory: Path) -> ArchivedPaymentRun:
         events_path = case_directory / "events.jsonl"  # Locate the original evidence for replay.
         records = _read_events(events_path)  # Parse the JSON Lines in their saved order.
         run_id = entry.get("run_id")  # Read the expected run identifier from the manifest.
+        # Confirm the evidence belongs to the archived run before using it.
         if (
             not isinstance(run_id, str) or not run_id  # Require a saved run ID.
             or any(isinstance(record, dict) and record.get("run_id") != run_id for record in records)  # Bind every event object to that run.
