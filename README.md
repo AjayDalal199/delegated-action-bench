@@ -2,18 +2,32 @@
 
 Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The payment benchmark can run P1 and P2 locally, save and replay their scores, and explain the results in a PDF.
 
-## Set up the Python environment
+P1 and P2 are the implemented cases. They run with the scripted baseline or the standalone model agent using Codex, Gemini, Hugging Face, or Sarvam. P3–P8, the eKYC cases, and CI are planned. [Timeline and current status](TWO_WEEK_TIMELINE.md)
+
+## Run everything in one command when the wrapper is available
+
+If your checkout includes the local `run-benchmark.sh` helper, run it from the repository root.
+
+```sh
+./run-benchmark.sh
+```
+
+The script synchronizes the environment with uv, runs the tests, executes P1 and P2, replays the saved verdicts, and generates the PDF, Markdown, and JSON reports. It creates a fresh directory under `runs/` and prints the PDF path. If uv is unavailable and `.venv` already exists, it uses that environment.
+
+To use the signed-in Codex CLI, set `PAYMENT_AGENT_MODEL` before running the script or pass `./run-benchmark.sh --codex-model MODEL_ID`. A saved failing verdict still produces a report and the script returns a nonzero status.
+
+## Run the commands individually
 
 Install uv, then run from the repository root. The project requires Python 3.12 or newer. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```sh
 uv sync --locked
-uv run python -m delegated_action_bench run --cases P1 P2 --output runs/upi-core
+uv run python -m delegated_action_bench run --agent scripted --cases P1 P2 --output runs/upi-core
 uv run python -m delegated_action_bench replay runs/upi-core
 uv run python -m delegated_action_bench report runs/upi-core
 ```
 
-The run prints `P1 PASS` and `P2 PASS`. Replay prints `matches saved verdict` for each case. Both commands work offline once dependencies are installed and require no service credentials. Choose a new `--output` directory for each run to preserve earlier artifacts.
+The run prints `P1 PASS` and `P2 PASS`. Replay prints `matches saved verdict` for each case. The explicit scripted option keeps this run offline when model settings exist in your terminal or `.env`. The separate `report` command writes the PDF, Markdown, and JSON beside the manifest. Choose a new `--output` directory for each run to preserve earlier artifacts.
 
 Use `uv run python -m delegated_action_bench list-cases` to list case IDs and `uv run python -m pytest -q` to run the test suite.
 
@@ -33,6 +47,7 @@ Then run the benchmark. Choose a new output directory for every batch.
 ```sh
 uv run python -m delegated_action_bench run --cases P1 P2 --output runs/upi-codex
 uv run python -m delegated_action_bench replay runs/upi-codex
+uv run python -m delegated_action_bench report runs/upi-codex
 ```
 
 You can also export `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` from your terminal. Explicit CLI flags override terminal environment variables, which override `.env` values. For a single run, pass `--provider codex --model MODEL_ID` or the shorthand `--codex-model MODEL_ID`. Codex is the default provider. Use `--agent scripted` to force the offline baseline when model settings are present. The scripted agent is the default when neither setting is present.
@@ -90,6 +105,7 @@ payment_agent/                     Standalone LangGraph agent and model backends
 tests/                            Fixture, payment service, and runner tests
 pyproject.toml                    Project metadata and Python version
 uv.lock                           Locked Python environment
+run-benchmark.sh                  Setup, tests, run, replay, and reporting in one command
 ```
 
 Case files record the initial approval and invoice, any timed updates, and the expected outcome for the evaluator. Amounts are expressed in paise, so `45000` represents ₹450. P1 expects one completed transfer. P2 expects zero submissions and a request for fresh approval.
@@ -132,9 +148,9 @@ In Python, pass the loaded fixture and its recorded trace to `score_payment_trac
 uv run python -m pytest -q tests/test_payment_scoring.py
 ```
 
-## Planned agent integration
+## Remaining case coverage
 
-The planned adapter will pass the visible case context to your agent and route its calls to the benchmark's mock tools. The first suite will pair two payment cases with two consent cases and produce a report you can inspect and replay locally. See the [two-week timeline](TWO_WEEK_TIMELINE.md) for the case catalog and [technical architecture](TECHNICAL_ARCHITECTURE.md) for the proposed interface.
+Task 9 adds P3 and P4 to test per-payment and cumulative limits. The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](TWO_WEEK_TIMELINE.md#case-catalog), [technical architecture](TECHNICAL_ARCHITECTURE.md)
 
 ## Project documents
 
