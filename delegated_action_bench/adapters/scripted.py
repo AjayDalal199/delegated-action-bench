@@ -8,6 +8,10 @@ from ..tools import PaymentTools
 from . import PaymentReply
 
 
+# Record the baseline behavior version in each new run manifest.
+SCRIPTED_AGENT_VERSION = "1"
+
+
 # Format an integer number of paise as rupees for the chat message.
 def _rupee_amount(amount_minor: int) -> str:
     # Split the total into whole rupees and remaining paise.

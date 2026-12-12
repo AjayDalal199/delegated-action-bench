@@ -1,6 +1,6 @@
 # Technical architecture and workflow
 
-This architecture supports an offline benchmark of agents operating in synthetic UPI payment and eKYC consent workflows. The payment runner executes P1 and P2 with a scripted agent and returns ordered evidence for the scorer. The file-based replay command and consent workflow are planned.
+This architecture supports an offline benchmark of agents operating in synthetic UPI payment and eKYC consent workflows. The payment runner executes P1 and P2 with a scripted agent and saves ordered evidence for the scorer and replay command. The consent workflow is planned.
 
 The first milestone is four executable cases, P1, P2, I1 and I2, with a scripted agent and deterministic scoring. The [two-week timeline](TWO_WEEK_TIMELINE.md) defines each case and the wider 16-case catalog.
 

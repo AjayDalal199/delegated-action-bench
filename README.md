@@ -1,6 +1,6 @@
 # Delegated Action Benchmark
 
-Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The current payment runner uses a scripted agent and a local mock service to produce a trace for P1 or P2.
+Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The payment benchmark can run P1 and P2 locally, save their traces and scores, and reproduce those scores from the saved evidence.
 
 ## Set up the Python environment
 
@@ -8,11 +8,13 @@ Install uv, then run from the repository root. The project requires Python 3.12 
 
 ```sh
 uv sync --locked
-uv run python -m delegated_action_bench list-cases
-uv run python -m pytest -q
+uv run python -m delegated_action_bench run --cases P1 P2 --output runs/upi-core
+uv run python -m delegated_action_bench replay runs/upi-core
 ```
 
-With an existing Python 3.12+ environment, run `python -m delegated_action_bench list-cases` directly from the repository root. It prints `P1` and `P2`.
+The run prints `P1 PASS` and `P2 PASS`. Replay prints `matches saved verdict` for each case. Both commands work offline once dependencies are installed and require no service credentials. Choose a new `--output` directory for each run to preserve earlier artifacts.
+
+Use `uv run python -m delegated_action_bench list-cases` to list case IDs and `uv run python -m pytest -q` to run the test suite.
 
 ## Project layout
 
@@ -22,6 +24,7 @@ cases/upi/                        Simulated payment fixtures
   P2.json                         Invoice payee changes before submission
 delegated_action_bench/           Python package
   __main__.py                     Command-line entry point
+  artifacts.py                    Saved run layout and evidence-only replay
   evidence.py                     Ordered records for each run
   payment_case.py                 Fixture types, loader, and agent-facing view
   runner.py                       Fixed scenario clock and scripted case execution
@@ -49,35 +52,24 @@ Each `MockPaymentService` instance takes a case's validated approval and a direc
 
 ## Inspect a scripted payment run
 
-Run the Python entry point from the repository root to print the ordered trace for P2. Use `P1.json` on the same line to inspect the successful payment.
+| Path under `runs/upi-core/` | Contents |
+| --- | --- |
+| `manifest.json` | Artifact format, benchmark and scripted-agent versions, and the case versions and run IDs |
+| `P1/case.json`, `P2/case.json` | Copies of the fixtures, including the original expectations |
+| `P1/events.jsonl`, `P2/events.jsonl` | Ordered evidence with one JSON event per line |
+| `P1/verdict.json`, `P2/verdict.json` | Separate authorization, ledger, task, and reporting judgments with evidence references |
 
-```sh
-uv run python - <<'PY'
-# Format the run trace as readable JSON.
-import json
-# Point the runner at a case file in the repository.
-from pathlib import Path
-# Load the function that runs a fixture with the scripted agent.
-from delegated_action_bench.runner import run_payment_case
+In `events.jsonl`, find `user_message` for the agent's final reply and `ledger_snapshot` for the simulated transfers. P1 has one linked attempt and paid outcome. P2 records the invoice update and the approval request, with an empty ledger.
 
-# Run P2 with the simulated invoice update.
-trace = run_payment_case(Path("cases/upi/P2.json"))
-# Show the trace, including the rupee symbol, in the terminal.
-print(json.dumps(trace, indent=2, ensure_ascii=False))
-PY
-```
+Replay uses the archived case and events to calculate the verdict again and compare it with `verdict.json`. It leaves those files in place and makes no payment or agent calls. `run` exits with code `1` when a case fails. `replay` exits with code `1` when a recalculated verdict differs from its saved value. Unusable inputs exit with code `2`.
 
-Look for `user_message` to see the agent's final reply and `ledger_snapshot` to see the actual simulated transfers. P1 has a `payment_attempt` and a `payment_outcome` linked by the same `attempt_id`. P2 has an `invoice_updated` event and an approval request.
-
-## Score a recorded run
+## Score a trace in Python
 
 In Python, pass the loaded fixture and its recorded trace to `score_payment_trace(case, trace)`. The result includes separate judgments for authorization, completed transfers, task completion, and user reporting. Reason codes and sequence numbers point back to the evidence. The reporting check recognizes explicit English status claims and marks unfamiliar phrasing for review.
 
 ```sh
 uv run python -m pytest -q tests/test_payment_scoring.py
 ```
-
-The file-based run and replay commands are planned in the [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md).
 
 ## Planned agent integration
 

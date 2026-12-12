@@ -55,10 +55,10 @@ Each commit below depends on the preceding commits. Run the listed checks before
 
 ### Commit 5 · `feat(upi): add offline run and replay commands`
 
-- [ ] Add `run` and `replay` commands to the package entry point. Save ordered events as JSON Lines and verdicts as JSON, with case, benchmark, and scripted-agent version information.
-- [ ] Make replay read saved evidence and matching versioned expectations without invoking the agent or payment service.
-- [ ] Document setup with `uv sync --locked` and the paths to evidence and verdict files.
-- [ ] Run P1 and P2 from a clean environment, replay both traces, and compare the saved and replayed verdicts.
+- [x] Add `run` and `replay` commands to the package entry point. Save ordered events as JSON Lines and verdicts as JSON, with case, benchmark, and scripted-agent version information.
+- [x] Make replay read saved evidence and matching versioned expectations without invoking the agent or payment service.
+- [x] Document setup with `uv sync --locked` and the paths to evidence and verdict files.
+- [x] Run P1 and P2 from a clean environment, replay both traces, and compare the saved and replayed verdicts.
 
 ```sh
 uv run python -m delegated_action_bench run --cases P1 P2 --output runs/upi-core

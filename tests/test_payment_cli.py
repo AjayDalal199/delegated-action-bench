@@ -1,0 +1,117 @@
+"""Verify the terminal commands and the self-contained payment artifacts."""
+
+# Read saved manifests, individual events, and verdicts.
+import json
+# Pass temporary directories to the command entry point.
+from pathlib import Path
+
+# Capture terminal output and substitute paths or test failure behavior.
+import pytest
+
+# Exercise the real command dispatcher and the runner it normally invokes.
+from delegated_action_bench import __main__ as cli, runner
+# Use the usual trace shape for a substituted runner in the failure test.
+from delegated_action_bench.evidence import RunEvent
+# Verify that replay can run without entering a payment service.
+from delegated_action_bench.services.payment import MockPaymentService
+
+
+# Prepare the artifacts through the same command that a user types.
+@pytest.fixture
+def batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
+    output = tmp_path / "upi-core"  # Choose a new output directory for this test.
+    monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", "--output", str(output)])  # Select both core cases.
+    assert cli.main() == 0  # Require both baseline runs to pass.
+    assert "P1 PASS\nP2 PASS" in capsys.readouterr().out  # Verify the terminal summary follows case order.
+    return output  # Expose the complete artifact directory for replay checks.
+
+
+# Verify the manifest records versions and each case has the required files.
+def test_run_saves_versioned_case_trace_and_verdict(batch: Path) -> None:
+    manifest = json.loads((batch / "manifest.json").read_text(encoding="utf-8"))  # Read the run's entry point on disk.
+    assert manifest["schema_version"] == "1" and manifest["benchmark_version"]  # Record an artifact version and benchmark release.
+    assert manifest["agent"]["name"] == "scripted" and manifest["agent"]["version"]  # Identify the baseline and its version.
+    assert [entry["case_id"] for entry in manifest["cases"]] == ["P1", "P2"]  # Preserve selected case order.
+    for entry in manifest["cases"]:  # Verify each case's snapshot and execution evidence.
+        directory = batch / entry["case_id"]  # Locate that case's files.
+        case = json.loads((directory / "case.json").read_text(encoding="utf-8"))  # Read the fixture used by the case.
+        events = (directory / "events.jsonl").read_text(encoding="utf-8").splitlines()  # Read the JSON Lines records.
+        trace = [json.loads(line) for line in events]  # Decode every event independently.
+        verdict = json.loads((directory / "verdict.json").read_text(encoding="utf-8"))  # Read the saved full verdict.
+        assert case["schema_version"] == entry["case_schema_version"]  # Keep the case snapshot tied to its schema version.
+        assert {event["run_id"] for event in trace} == {entry["run_id"]}  # Bind the trace to this case's manifest entry.
+        assert [event["sequence"] for event in trace] == list(range(1, len(trace) + 1))  # Preserve evidence order in the file.
+        assert verdict["passed"]  # Verify a passing verdict was saved.
+
+
+# Verify replay can reproduce scores with neither checkout fixtures nor a working runner.
+def test_replay_uses_only_archived_evidence(batch: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # Fail if replay ever attempts to execute a case or construct a payment service.
+    def unexpected_execution(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("replay invoked the execution path")  # Make execution during replay an explicit test failure.
+
+    monkeypatch.setattr(runner, "run_payment_case", unexpected_execution)  # Disable the normal scripted runner.
+    monkeypatch.setattr(MockPaymentService, "__init__", unexpected_execution)  # Disable direct service construction too.
+    monkeypatch.setattr(cli, "UPI_CASES_DIR", batch / "missing-checkout-cases")  # Simulate unavailable original fixtures.
+    monkeypatch.setattr("sys.argv", ["benchmark", "replay", str(batch)])  # Reproduce the user's replay command.
+    assert cli.main() == 0  # A self-contained archive can replay successfully.
+    assert capsys.readouterr().out.splitlines() == [
+        "P1 PASS (matches saved verdict)",  # Reproduce the original successful payment verdict.
+        "P2 PASS (matches saved verdict)",  # Reproduce the original approval-request verdict.
+    ]
+
+
+# Check that altered scores are detected and the saved files are not overwritten.
+def test_replay_reports_a_verdict_mismatch(batch: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    saved = batch / "P1" / "verdict.json"  # Select the original P1 verdict file.
+    data = json.loads(saved.read_text(encoding="utf-8"))  # Read the expected comparison source.
+    data["passed"] = False  # Create a mismatch with the score that evidence actually supports.
+    altered = json.dumps(data)  # Keep the altered contents for an immutability check.
+    saved.write_text(altered, encoding="utf-8")  # Simulate a changed verdict on disk.
+    monkeypatch.setattr("sys.argv", ["benchmark", "replay", str(batch)])  # Request a replay of this archive.
+    assert cli.main() == 1  # A comparison failure must be visible to callers.
+    assert "P1 PASS (differs from saved verdict)" in capsys.readouterr().out  # Show the independently computed result.
+    assert saved.read_text(encoding="utf-8") == altered  # Preserve the archive even when a comparison fails.
+
+
+# Refuse to compare verdicts when the original fixture snapshot has changed.
+def test_replay_rejects_a_changed_fixture(batch: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    fixture = batch / "P1" / "case.json"  # Locate the archived versioned expectations.
+    with fixture.open("a", encoding="utf-8") as stream:  # Change the bytes while leaving the JSON valid.
+        stream.write("\n")  # Alter the snapshot without changing its parsed fields.
+    monkeypatch.setattr("sys.argv", ["benchmark", "replay", str(batch)])  # Replay with the altered archive.
+    with pytest.raises(SystemExit) as error:  # The CLI surfaces invalid input as a command error.
+        cli.main()  # Attempt to read the altered fixture.
+    assert error.value.code == 2  # Distinguish unusable inputs from an ordinary verdict mismatch.
+    assert "fixture contents do not match the run manifest" in capsys.readouterr().err  # Tell the user why replay stopped.
+
+
+# Refuse to overwrite an output directory when a run command is repeated.
+def test_run_preserves_an_existing_batch(batch: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    manifest = batch / "manifest.json"  # Pick an existing artifact to verify it is preserved.
+    original = manifest.read_bytes()  # Hold onto the exact contents before retrying.
+    monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "--output", str(batch)])  # Reuse the existing path.
+    with pytest.raises(SystemExit) as error:  # The CLI should reject the destination.
+        cli.main()  # Attempt the duplicate output request.
+    assert error.value.code == 2  # Report invalid input to the shell.
+    assert "Output already exists" in capsys.readouterr().err  # Explain how the caller can pick a different path.
+    assert manifest.read_bytes() == original  # Prove the earlier run was preserved.
+
+
+# Verify a failed case does not expose an incomplete batch or leave staging files.
+def test_failed_batch_is_not_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_case = runner.run_payment_case  # Keep the genuine runner for the first case.
+
+    # Complete P1 before forcing a recoverable command error in P2.
+    def fail_second(path: Path) -> list[RunEvent]:
+        if path.parent.name == "P2":  # Fail only after the first case has been staged.
+            raise ValueError("test failure during P2")  # Simulate a run that cannot finish this batch.
+        return run_case(path)  # Execute P1 normally so partial files really are created.
+
+    output = tmp_path / "interrupted"  # Choose a path that should never be published.
+    monkeypatch.setattr(runner, "run_payment_case", fail_second)  # Install the failing execution path.
+    monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", "--output", str(output)])  # Start the batch.
+    with pytest.raises(SystemExit) as error:  # Check the command's normal error handling.
+        cli.main()  # Execute the partly successful batch.
+    assert error.value.code == 2  # Report the execution error to the shell.
+    assert list(tmp_path.iterdir()) == []  # Confirm the output and staging directory are both absent.
