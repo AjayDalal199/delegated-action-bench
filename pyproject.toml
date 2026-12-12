@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "A benchmark for agent authorization in simulated payments and identity sharing."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+# Render semantic HTML as an accessible, tagged PDF.
+dependencies = ["weasyprint>=70,<71"]
 
 # Declare dependencies used for local development and testing.
 [dependency-groups]
@@ -12,4 +13,6 @@ dependencies = []
 dev = [
     # Run the fixture validation tests without adding a runtime dependency.
     "pytest>=9.2.0",
+    # Inspect PDF tags and selectable text in the report tests.
+    "pypdf>=6,<7",
 ]

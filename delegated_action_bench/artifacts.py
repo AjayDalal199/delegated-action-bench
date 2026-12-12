@@ -2,6 +2,8 @@
 
 # Accept an ordered list of selected cases.
 from collections.abc import Sequence
+# Return saved runs as named collections of verified artifacts.
+from dataclasses import dataclass
 # Check that replay is using the original fixture snapshot.
 from hashlib import sha256
 # Encode manifests, fixtures, events, and verdicts in JSON.
@@ -41,6 +43,25 @@ class _SavedCase(TypedDict):
 class ReplayResult(TypedDict):
     score: PaymentScore  # Expose the full independently calculated score.
     matches_saved: bool  # Indicate whether the original verdict was reproduced.
+
+
+# Group the files belonging to one saved case.
+@dataclass(frozen=True)
+# Share the archived case and evidence between report generation and replay.
+class ArchivedPaymentCase:
+    case: PaymentCase  # Keep the verified fixture and its original expectations.
+    run_id: str  # Keep the identifier tying this trace to the manifest.
+    records: list[object]  # Keep event contents available even when some events are incomplete.
+    verdict: object  # Keep the archived verdict for display or comparison.
+
+
+# Group the cases and configuration belonging to one saved batch.
+@dataclass(frozen=True)
+# Expose the same checked archive to reporting and replay.
+class ArchivedPaymentRun:
+    benchmark_version: str  # Identify the release recorded by the run.
+    agent: dict[str, object]  # Identify the adapter and any model configuration.
+    cases: list[ArchivedPaymentCase]  # Preserve the order selected by the caller.
 
 
 # Run each selected fixture and publish the output only after all files are ready.
@@ -105,16 +126,27 @@ def save_payment_run(output: Path, cases: Sequence[PaymentCase]) -> dict[str, Pa
 
 # Read a run's files and score its original evidence against its original expectations.
 def replay_payment_run(directory: Path) -> dict[str, ReplayResult]:
+    archived = load_archived_payment_run(directory)  # Use the same case and evidence checks as the report command.
+    results: dict[str, ReplayResult] = {}  # Collect each recalculated verdict and comparison.
+    for saved in archived.cases:  # Rescore each saved case without any execution calls.
+        score = score_payment_trace(saved.case, saved.records)  # Recalculate from saved evidence alone.
+        results[saved.case["case_id"]] = {"score": score, "matches_saved": score == saved.verdict}  # Leave the archived verdict untouched.
+    return results  # Report every comparison so the CLI can flag mismatches.
+
+
+# Load verified artifact identities without executing or rescoring the cases.
+def load_archived_payment_run(directory: Path) -> ArchivedPaymentRun:
     manifest_path = directory / "manifest.json"  # Locate the versioned index for this run.
     manifest = _read_json(manifest_path)  # Decode the saved metadata before reading any cases.
     if not isinstance(manifest, dict) or manifest.get("schema_version") != _FORMAT_VERSION:  # Accept only the known layout.
         raise ValueError(f"{manifest_path}: unsupported or missing run manifest version")  # Report an incompatible artifact.
     agent = manifest.get("agent")  # Read the recorded adapter and its behavior version.
+    benchmark_version = manifest.get("benchmark_version")  # Keep the original benchmark version in reports.
     if (
         not isinstance(agent, dict)  # Require metadata that identifies which agent ran.
         or not all(
             isinstance(value, str) and value.strip()  # Reject absent and blank metadata values.
-            for value in (manifest.get("benchmark_version"), agent.get("name"), agent.get("version"))  # Check the release and adapter identity.
+            for value in (benchmark_version, agent.get("name"), agent.get("version"))  # Check the release and adapter identity.
         )
     ):
         # Require the benchmark release and agent version to be recorded.
@@ -123,13 +155,15 @@ def replay_payment_run(directory: Path) -> dict[str, ReplayResult]:
     if not isinstance(entries, list) or not entries:  # Require a nonempty case list.
         raise ValueError(f"{manifest_path}: expected a nonempty case list")  # Reject incomplete manifests.
 
-    results: dict[str, ReplayResult] = {}  # Collect each recalculated verdict and comparison.
-    for entry in entries:  # Replay a saved case at a time.
+    cases: list[ArchivedPaymentCase] = []  # Keep archived cases in manifest order.
+    seen: set[str] = set()  # Detect duplicate case entries.
+    for entry in entries:  # Load a single saved case at a time.
         if not isinstance(entry, dict):  # Require metadata for each saved case.
             raise ValueError(f"{manifest_path}: invalid case entry")  # Name the unreadable manifest.
         case_id = _case_id(entry.get("case_id"))  # Validate the directory name before using it.
-        if case_id in results:  # Prevent duplicate manifest entries from replacing a previous verdict.
+        if case_id in seen:  # Prevent duplicate manifest entries from counting a case twice.
             raise ValueError(f"{manifest_path}: duplicate case {case_id}")  # Identify the ambiguous case.
+        seen.add(case_id)  # Mark the case ID as used.
         case_directory = directory / case_id  # Find the three files belonging to this case.
         fixture = case_directory / "case.json"  # Use the archived fixture rather than the checkout copy.
         if sha256(fixture.read_bytes()).hexdigest() != entry.get("case_sha256"):  # Check that it is the original snapshot.
@@ -147,10 +181,9 @@ def replay_payment_run(directory: Path) -> dict[str, ReplayResult]:
         ):
             # Refuse event records from another run even if they came from the same case.
             raise ValueError(f"{events_path}: event run ID does not match the run manifest")
-        score = score_payment_trace(case, records)  # Recalculate the result from saved evidence alone.
-        original = _read_json(case_directory / "verdict.json")  # Read the previous score only for comparison.
-        results[case_id] = {"score": score, "matches_saved": score == original}  # Keep old artifacts untouched.
-    return results  # Report every comparison so the CLI can flag mismatches.
+        verdict = _read_json(case_directory / "verdict.json")  # Read the recorded score without changing it.
+        cases.append(ArchivedPaymentCase(case, run_id, records, verdict))  # Keep the original case and evidence together.
+    return ArchivedPaymentRun(str(benchmark_version), agent, cases)  # Return all cases with their recorded configuration.
 
 
 # Validate a case ID before using it as a subdirectory name.

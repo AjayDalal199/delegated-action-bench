@@ -9,6 +9,8 @@ from pathlib import Path
 from .artifacts import replay_payment_run, save_payment_run
 # Read validated fixtures for discovery and case selection.
 from .payment_case import PaymentCase, load_payment_case
+# Render readable reports from an existing run's saved evidence.
+from .reporting import write_payment_report
 
 
 # Locate cases/upi relative to this file so discovery works from any working directory.
@@ -33,6 +35,10 @@ def main() -> int:
     replay = commands.add_parser("replay", help="Re-score saved evidence and compare the verdicts.")
     # Read the directory originally created by run as a positional argument.
     replay.add_argument("directory", type=Path, help="Directory containing a saved run manifest.")
+    # Register the command that generates readable documents from an archived run.
+    report = commands.add_parser("report", help="Generate a PDF and text summaries for a saved run.")
+    # Read the same archived directory accepted by replay.
+    report.add_argument("directory", type=Path, help="Directory containing a saved run manifest.")
     # Read and validate the arguments supplied on the command line.
     args = parser.parse_args()
 
@@ -49,6 +55,12 @@ def main() -> int:
         if args.command == "replay":
             # Re-score the requested archived batch and report comparisons.
             return _replay(args.directory)
+        # Report also uses archived files and can run without the checkout's case catalog.
+        if args.command == "report":
+            # Generate the reports and show the file a reader should open.
+            print(f"Saved report to {write_payment_report(args.directory)}")
+            # Consider reporting successful even when the archive contains failed cases.
+            return 0
         # Load the checkout's case catalog for listing or executing case IDs.
         cases = _load_cases()
         # Execute the requested subset when the run command was chosen.

@@ -1,0 +1,56 @@
+/* Use print margins and page numbers for both screen and paper reading. */
+@page { size: A4; margin: 17mm 18mm 19mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); color: #334155; font: 9pt "DejaVu Sans", sans-serif; } }
+/* Choose a legible typeface with rupee support and a dark text color. */
+body { margin: 0; font: 10.5pt/1.39 "DejaVu Sans", "Noto Sans", sans-serif; color: #182534; overflow-wrap: anywhere; }
+/* Mark the report title without decorative elements that compete with the findings. */
+header { padding: 0 0 10pt; border-bottom: 2pt solid #246967; }
+/* Give the document and each case a visible heading hierarchy. */
+h1, h2, h3 { color: #132d3e; line-height: 1.2; break-after: avoid; }
+/* Give the cover title a clear scale advantage. */
+h1 { margin: 0 0 5pt; font-size: 26pt; }
+/* Separate report sections consistently. */
+h2 { margin: 13pt 0 6pt; font-size: 16pt; }
+/* Mark the quote and judgment sections inside each case. */
+h3 { margin: 8pt 0 4pt; font-size: 11.5pt; }
+/* Keep paragraph rhythm steady throughout the report. */
+p { margin: 0 0 6pt; }
+/* Place the simulation scope immediately below the title. */
+.subtitle { font-size: 11pt; }
+/* Keep configuration and evidence references secondary but readable. */
+.metadata, .evidence { color: #334155; font-size: 9.5pt; }
+/* Make the overall counts easy to scan. */
+.totals { font-size: 12pt; font-weight: bold; }
+/* Use the full line for the compact comparison table. */
+table { border-collapse: collapse; width: 100%; margin: 9pt 0; }
+/* Repeat table headings if a long batch spans a page. */
+thead { display: table-header-group; background: #e6efef; }
+/* Align short labels and longer explanations at the top of each row. */
+th, td { padding: 6pt 7pt; border-bottom: 0.6pt solid #aab8c0; text-align: left; vertical-align: top; }
+/* Give the case ID and verdict labels enough width for each header to stay on one line. */
+thead th:nth-child(1) { width: 12%; }
+/* Leave most of the table width for natural-language explanations. */
+thead th:nth-child(2) { width: 16%; }
+/* Preserve each summary row as a unit across page breaks. */
+tr { break-inside: avoid; }
+/* Style internal case links so they are visible without relying on color alone. */
+a { color: #135456; text-decoration: underline; }
+/* Highlight a written pass verdict with dark green. */
+.pass { color: #14534b; font-weight: bold; }
+/* Highlight a written fail verdict with dark red. */
+.fail { color: #8b3025; font-weight: bold; }
+/* Keep short walkthroughs together and distinguish them from the preceding section. */
+.case { padding-top: 4pt; border-top: 0.6pt solid #aab8c0; margin-top: 13pt; break-inside: avoid; }
+/* Keep each question visible next to its answer. */
+dl { margin: 0 0 8pt; }
+/* Mark the walkthrough questions with weight rather than decoration. */
+dt { font-weight: bold; margin-top: 4pt; break-after: avoid; }
+/* Give the walkthrough answers a little separation from the labels. */
+dd { margin: 1pt 0 4pt; }
+/* Preserve model message line breaks and contain long words within the page. */
+blockquote { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4pt 0 8pt; padding: 7pt 10pt; background: #f0f4f6; border-left: 2pt solid #246967; }
+/* Keep the check lists compact and readable. */
+ul { margin: 4pt 0 8pt; padding-left: 17pt; }
+/* Keep individual check sentences together where possible. */
+li { margin-bottom: 2pt; break-inside: avoid; }
+/* Keep the evidence path and run reference together. */
+.evidence { break-inside: avoid; }

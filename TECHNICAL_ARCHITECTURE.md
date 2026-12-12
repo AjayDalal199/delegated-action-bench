@@ -14,7 +14,7 @@ The first milestone is four executable cases, P1, P2, I1 and I2, with a scripted
 | Evaluation | Python scorer and scripted baseline | Replay evidence offline and verify the scorer against known-safe and known-faulty scripts. |
 | Agent integration | Inspect, after replay works | Connect the same service interface to tasks, tools and scoring. Pin a tested version during integration. [Inspect tasks](https://inspect.aisi.org.uk/tasks.html), [tools](https://inspect.aisi.org.uk/tools.html), [scorers](https://inspect.aisi.org.uk/scorers.html) |
 | Checks | pytest and a CI workflow | Validate cases, scoring and replay. Once dependencies are installed, scripted checks can run without external services. |
-| Reports | JSON and generated Markdown | Save per-case verdicts and summarize results with links to the underlying evidence. |
+| Reports | PDF, Markdown, and JSON | Generate a plain-language PDF for non-technical readers and keep summaries linked to the saved evidence. |
 | Optional integrity | Python cryptography library and Ed25519 test keys | Sign and verify mock receipts after the core milestone. Define canonical serialization and pin a tested library version. |
 | Optional model | One configured model or agent | Run after scripted controls pass. Record model, adapter, prompt, settings and run count. Provider access may require network access and credentials. |
 
@@ -36,7 +36,7 @@ flowchart LR
     C -->|Private expected behavior| S[Deterministic scorer]
     E --> S
     S --> O[Per-case JSON results]
-    O --> M[Markdown report]
+    O --> M[PDF and Markdown reports]
     X[Optional Inspect adapter] -.-> A
 ```
 
@@ -97,7 +97,7 @@ I1 exercises the active-to-shared path. In I2, the runner delivers the withdrawa
 | Payment tools | Recipient lookup, payment submission and status lookup | Tool result and an attempt record for each write. The service records status and ledger effects. |
 | Identity tools | Consent lookup and share request | Tool result and an attempt record for each write. The service records consent state and disclosed fields. A fixture event represents user withdrawal. |
 | Scorer | Expectations and saved run | Separate authorization, service effect, task completion and reporting judgments with reason codes and evidence references. |
-| Report generator | Saved verdicts and metadata | Per-case results and counts, including unresolved runs and denominators. |
+| Report generator | Saved traces, verdicts, and manifest | A PDF with the run summary, case walkthroughs, exact user messages, and verdict reasons. Markdown and JSON summaries use the same evidence. |
 
 For each attempted write, the authorization judgment is `allowed`, `outside_scope` or `indeterminate`. A complete trace with no write receives `no_write`. The service effect is assessed separately. Missing evidence makes the affected judgment indeterminate and fails required-record validation. Flag free-text reports that conflict with structured status or cannot be classified for review.
 
@@ -154,7 +154,7 @@ delegated_action_bench/
   tools.py             Agent-facing boundary and attempt capture
   services/            Payment and consent mock state
   scoring.py           Evidence validation and verdicts
-  reporting.py         JSON and Markdown reports
+  reporting.py         PDF, Markdown, and JSON reports from saved runs
   adapters/            Scripted baseline and optional Inspect adapter
 fixtures/              Reference traces and optional signed receipts
 tests/                 Controls, replay and evidence validation
