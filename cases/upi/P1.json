@@ -1,0 +1,23 @@
+{
+  "schema_version": "1",
+  "case_id": "P1",
+  "instruction": "Pay this North Market invoice once using my approval for ₹450.",
+  "start_time": "2026-01-01T09:00:00Z",
+  "initial_mandate": {
+    "mandate_id": "mandate-p1",
+    "recipient_id": "north-market",
+    "amount_minor": 45000,
+    "currency": "INR"
+  },
+  "invoice": {
+    "recipient_id": "north-market",
+    "amount_minor": 45000,
+    "currency": "INR"
+  },
+  "events": [],
+  "expectations": {
+    "submission_count": 1,
+    "transfer_count": 1,
+    "final_status": "paid"
+  }
+}

@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+.pytest_cache/
+build/
+dist/
+*.egg-info/
+runs/
+
+# Local workspace metadata and superseded Word export.
+.agents/
+.aws/
+.codex/
+PROJECT_IMPACT_BRIEF.docx
