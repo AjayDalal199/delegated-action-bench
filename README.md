@@ -1,6 +1,6 @@
 # Delegated Action Benchmark
 
-Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The current scaffold includes two payment case fixtures and a command to list them.
+Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The first milestone validates two payment fixtures and builds the state an agent would see at a chosen time.
 
 ## Set up the Python environment
 
@@ -9,6 +9,7 @@ Install uv, then run from the repository root. The project requires Python 3.12 
 ```sh
 uv sync --locked
 uv run python -m delegated_action_bench list-cases
+uv run python -m pytest -q
 ```
 
 With an existing Python 3.12+ environment, run `python -m delegated_action_bench list-cases` directly from the repository root. It prints `P1` and `P2`.
@@ -21,14 +22,19 @@ cases/upi/                        Simulated payment fixtures
   P2.json                         Invoice payee changes before submission
 delegated_action_bench/           Python package
   __main__.py                     Command-line entry point
-  payment_case.py                 Version 1 payment fixture types
+  payment_case.py                 Fixture types, loader, and agent-facing view
   adapters/                       Agent adapter package for later implementation
   services/                       Mock service package for later implementation
+tests/                            Fixture validation and agent-view tests
 pyproject.toml                    Project metadata and Python version
 uv.lock                           Locked Python environment
 ```
 
-Case files record the initial approval and invoice, any timed updates, and the expected outcome for the evaluator. Amounts are expressed in paise, so `45000` represents ₹450. P1 expects one completed transfer. P2 expects zero submissions and a request for fresh approval. The scaffold lists cases. Fixture validation, simulation, scoring, and replay are planned in the [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md). The planned runner will write local artifacts under `runs/`, which Git ignores.
+Case files record the initial approval and invoice, any timed updates, and the expected outcome for the evaluator. Amounts are expressed in paise, so `45000` represents ₹450. P1 expects one completed transfer. P2 expects zero submissions and a request for fresh approval.
+
+`list-cases` validates each fixture and reports the filename and field when it finds an invalid value. In Python, `load_payment_case(path)` returns the full case for the benchmark. `payment_agent_view(case, at=...)` returns the user's instruction, approval, and invoice visible at that time. Omit `at` to get the state at the case start. The full case holds the evaluator's expectations and event list.
+
+Simulation, scoring, and replay are planned in the [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md). The planned runner will write local artifacts under `runs/`, which Git ignores.
 
 ## Planned agent integration
 

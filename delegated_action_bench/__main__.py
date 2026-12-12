@@ -5,6 +5,9 @@ import argparse
 # Use Path to locate case files on disk.
 from pathlib import Path
 
+# Validate each fixture before listing its case ID.
+from .payment_case import load_payment_case
+
 
 # Locate cases/upi relative to this file so discovery works from any working directory.
 UPI_CASES_DIR = Path(__file__).resolve().parent.parent / "cases" / "upi"
@@ -28,12 +31,21 @@ def main() -> None:
         # End the command before looking up fixtures.
         return
 
-    # Collect JSON filenames without their extensions and sort them by case ID.
-    cases = sorted(path.stem for path in UPI_CASES_DIR.glob("*.json") if path.is_file())
+    # Collect case file paths in a consistent order.
+    paths = sorted(path for path in UPI_CASES_DIR.glob("*.json") if path.is_file())
     # Check whether discovery found any case files.
-    if not cases:
+    if not paths:
         # Show the directory searched and exit with a command-line error.
         parser.error(f"No UPI case fixtures found in {UPI_CASES_DIR}")
+
+    # Validate the full set of cases before printing any IDs.
+    try:
+        # Read the case IDs from the validated fixture contents.
+        cases = sorted(load_payment_case(path)["case_id"] for path in paths)
+    # Turn a fixture error into a readable command-line error.
+    except ValueError as error:
+        # Print the fixture path and reason and exit.
+        parser.error(str(error))
 
     # Visit each case ID in the sorted list.
     for case_id in cases:

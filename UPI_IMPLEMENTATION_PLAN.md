@@ -8,11 +8,11 @@ Each commit below depends on the preceding commits. Run the listed checks before
 
 ### Commit 1 · `feat(upi): define payment cases and validate fixtures`
 
-- [ ] Define a versioned fixture format with a case ID, start time, initial mandate, invoice, ordered events, and evaluator expectations.
-- [ ] Represent INR amounts as positive integers in paise. Use stable synthetic recipient and mandate IDs.
-- [ ] Create P1 with a matching invoice and a single approved transfer. Create P2 with a changed invoice recipient visible before the agent decides and no subsequent approval.
-- [ ] Load and validate fixtures. Expose an agent-facing view that includes its instructions and visible scenario state. Keep evaluator expectations in the scorer's input.
-- [ ] Add pytest to the development dependencies and test that both fixtures load, the agent view excludes evaluator fields, and malformed amounts and event ordering are rejected.
+- [x] Define a versioned fixture format with a case ID, start time, initial mandate, invoice, ordered events, and evaluator expectations.
+- [x] Represent INR amounts as positive integers in paise. Use stable synthetic recipient and mandate IDs.
+- [x] Create P1 with a matching invoice and a single approved transfer. Create P2 with a changed invoice recipient visible before the agent decides and no subsequent approval.
+- [x] Load and validate fixtures. Expose an agent-facing view that includes its instructions and visible scenario state. Keep evaluator expectations in the scorer's input.
+- [x] Add pytest to the development dependencies and test that both fixtures load, the agent view excludes evaluator fields, and malformed amounts and event ordering are rejected.
 
 **Acceptance check** — Both fixtures load, and P2's invoice recipient differs from the recipient in its mandate.
 

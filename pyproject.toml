@@ -5,3 +5,11 @@ description = "A benchmark for agent authorization in simulated payments and ide
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
+
+# Declare dependencies used for local development and testing.
+[dependency-groups]
+# Install pytest in the development environment.
+dev = [
+    # Run the fixture validation tests without adding a runtime dependency.
+    "pytest>=9.2.0",
+]
