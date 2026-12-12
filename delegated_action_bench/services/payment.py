@@ -1,7 +1,7 @@
 """In-memory payment service for one simulated UPI benchmark run."""
 
-# Accept recipient directories through the read-only mapping interface.
-from collections.abc import Mapping
+# Accept recipient mappings and a callback that records attempts.
+from collections.abc import Callable, Mapping
 # Define small records whose fields callers cannot change after creation.
 from dataclasses import dataclass
 # Keep a submission and its state changes together when calls overlap.
@@ -83,7 +83,19 @@ class MockPaymentService:
         return self._recipients.get(recipient_id)
 
     # Check one submission, save its outcome, and record any completed transfer.
-    def submit_payment(self, *, recipient_id: str, amount_minor: int, currency: str) -> PaymentOutcome:
+    def submit_payment(
+        # Update the state of this service instance.
+        self,
+        *,
+        # Identify the requested payee.
+        recipient_id: str,
+        # Accept an amount expressed in paise.
+        amount_minor: int,
+        # Accept the requested currency for the approval check.
+        currency: str,
+        # Optionally record the assigned attempt before validation while the service lock is held.
+        record_attempt: Callable[[PaymentSubmission], None] | None = None,
+    ) -> PaymentOutcome:
         # Keep the ID assignment, approval check, and writes in one locked block.
         with self._lock:
             # Assign a stable ID in submission order within this run.
@@ -101,6 +113,10 @@ class MockPaymentService:
                 # Keep the currency as supplied for the same reason.
                 currency=currency,
             )
+            # Check whether this caller is collecting evidence.
+            if record_attempt is not None:
+                # Give the tool boundary the request and ID before the approval check.
+                record_attempt(submission)
             # Find the first approval or directory check the submission fails, if any.
             reason = self._denial_reason(submission)
             # Record a successful transfer when all checks pass.

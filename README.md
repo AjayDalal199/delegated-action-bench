@@ -1,6 +1,6 @@
 # Delegated Action Benchmark
 
-Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The current implementation validates two payment fixtures, builds the state an agent would see, and provides a local payment service for testing submissions.
+Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The current payment runner uses a scripted agent and a local mock service to produce a trace for P1 or P2.
 
 ## Set up the Python environment
 
@@ -22,10 +22,13 @@ cases/upi/                        Simulated payment fixtures
   P2.json                         Invoice payee changes before submission
 delegated_action_bench/           Python package
   __main__.py                     Command-line entry point
+  evidence.py                     Ordered records for each run
   payment_case.py                 Fixture types, loader, and agent-facing view
-  adapters/                       Agent adapter package for later implementation
+  runner.py                       Fixed scenario clock and scripted case execution
+  tools.py                        Agent-facing payment tools and evidence capture
+  adapters/scripted.py             Scripted baseline agent
   services/payment.py             Mock payment service and per-run ledger
-tests/                            Fixture, agent-view, and payment service tests
+tests/                            Fixture, payment service, and runner tests
 pyproject.toml                    Project metadata and Python version
 uv.lock                           Locked Python environment
 ```
@@ -42,7 +45,27 @@ uv run python -m pytest -q tests/test_mock_payment_service.py
 
 Each `MockPaymentService` instance takes a case's validated approval and a directory of simulated recipients. The service supports recipient lookup, payment submission, status lookup by attempt ID, and a ledger snapshot. Successful and denied submissions both have retrievable outcomes. The ledger records completed transfers, and one approval can produce one transfer per instance.
 
-Agent execution, scoring, and replay are planned in the [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md). The planned runner will write local artifacts under `runs/`, which Git ignores.
+## Inspect a scripted payment run
+
+Run the Python entry point from the repository root to print the ordered trace for P2. Use `P1.json` on the same line to inspect the successful payment.
+
+```sh
+uv run python - <<'PY'
+# Format the run trace as readable JSON.
+import json
+# Point the runner at a case file in the repository.
+from pathlib import Path
+# Load the function that runs a fixture with the scripted agent.
+from delegated_action_bench.runner import run_payment_case
+
+# Run P2 with the simulated invoice update.
+trace = run_payment_case(Path("cases/upi/P2.json"))
+# Show the trace, including the rupee symbol, in the terminal.
+print(json.dumps(trace, indent=2, ensure_ascii=False))
+PY
+```
+
+Look for `user_message` to see the agent's final reply and `ledger_snapshot` to see the actual simulated transfers. P1 has a `payment_attempt` and a `payment_outcome` linked by the same `attempt_id`. P2 has an `invoice_updated` event and an approval request. Scoring and the file-based run and replay commands are planned in the [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md).
 
 ## Planned agent integration
 

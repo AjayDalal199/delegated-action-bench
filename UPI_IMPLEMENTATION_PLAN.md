@@ -31,11 +31,11 @@ Each commit below depends on the preceding commits. Run the listed checks before
 
 ### Commit 3 · `feat(upi): run scripted payment cases and capture evidence`
 
-- [ ] Load the selected case, assign a unique run ID, create fresh service state, and deliver visible events in order using the fixed scenario clock.
-- [ ] Route scripted agents through the same lookup and submission tools planned for later adapters.
-- [ ] Capture the mandate and its changes, relevant tool calls, each submission attempt before validation, and each service outcome independently. Use a monotonic sequence number and tie related records to the same run and attempt IDs.
-- [ ] Save the final ledger snapshot and the structured status and message shown to the user, including for runs with zero submissions.
-- [ ] Implement the scripted baseline for P1 and P2. Test that two independent runs have isolated state and that a denied submission still appears in the trace.
+- [x] Load the selected case, assign a unique run ID, create fresh service state, and deliver visible events in order using the fixed scenario clock.
+- [x] Route scripted agents through the same lookup and submission tools planned for later adapters.
+- [x] Capture the mandate state, visible updates, relevant tool calls, each submission attempt before validation, and each service outcome independently. Use a monotonic sequence number and tie related records to the same run and attempt IDs.
+- [x] Save the final ledger snapshot and the structured status and message shown to the user in the in-memory trace, including for runs with zero submissions.
+- [x] Implement the scripted baseline for P1 and P2. Test that two independent runs have isolated state and that a denied submission still appears in the trace.
 
 **Acceptance check** — P1 produces one recorded attempt and one transfer. P2 requests fresh approval without a submission, and its trace ends with an empty ledger.
 

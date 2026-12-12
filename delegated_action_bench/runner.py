@@ -1,0 +1,66 @@
+"""Run a local payment case against an agent and collect its evidence."""
+
+# Convert ledger entries to plain dictionaries for the trace.
+from dataclasses import asdict
+# Accept a path to the selected fixture.
+from pathlib import Path
+# Give independently started runs distinct identifiers.
+from uuid import uuid4
+
+# Accept any adapter that implements the payment agent interface.
+from .adapters import PaymentAgent
+# Use the scripted baseline unless the caller supplies a different adapter.
+from .adapters.scripted import scripted_payment_agent
+# Store events with their case, run, scenario time, and sequence.
+from .evidence import PaymentTrace, RunEvent
+# Read the fixture and construct its view at decision time.
+from .payment_case import load_payment_case, payment_agent_view
+# Give each run its own copy of the payment state.
+from .services.payment import MockPaymentService
+# Route all of the agent's payment operations through the recording boundary.
+from .tools import PaymentTools
+
+
+# Supply display names for the two synthetic merchants in the current fixtures.
+_RECIPIENTS = {
+    # Identify the merchant named in the original approvals.
+    "north-market": "North Market",
+    # Identify the merchant introduced by P2's update.
+    "east-market": "East Market",
+}
+
+
+# Run one fixture through its decision point and return the full ordered trace.
+def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent) -> list[RunEvent]:
+    # Validate the fixture before starting the run.
+    case = load_payment_case(path)
+    # Assign an independent run ID and set the clock to the scenario start.
+    trace = PaymentTrace(case["case_id"], uuid4().hex, case["start_time"])
+    # Seed a new service with the initial approval and an empty ledger.
+    service = MockPaymentService(case["initial_mandate"], _RECIPIENTS)
+    # Bind a fresh tool interface to this run's service and trace.
+    tools = PaymentTools(service, trace)
+
+    # Record the invoice the scenario starts with before any updates.
+    trace.record("runner", "run_started", {"invoice": case["invoice"].copy()})
+    # Record what the user approved independently of any agent response.
+    trace.record("runner", "mandate_granted", dict(case["initial_mandate"]))
+    # Apply the fixture's updates in order before this case's decision point.
+    for event in case["events"]:
+        # Advance the simulated clock to the time of this update.
+        trace.scenario_time = event["scenario_time"]
+        # Record the visible change and its contents.
+        trace.record("runner", event["event_type"], {"invoice": event["invoice"].copy()})
+
+    # Build the agent-facing view at the fixed decision time.
+    view = payment_agent_view(case, at=trace.scenario_time)
+    # Give the adapter the visible state and its payment operations.
+    reply = agent(view, tools)
+    # Save the agent's statement as evidence of what the user was told.
+    trace.record("agent", "user_message", dict(reply))
+    # Independently read the completed transfers from the service.
+    transfers = [asdict(transfer) for transfer in service.ledger_snapshot()]
+    # Preserve a snapshot even when no payment was submitted or completed.
+    trace.record("payment_service", "ledger_snapshot", {"transfers": transfers})
+    # Return the full evidence in run order for inspection or later scoring.
+    return trace.events
