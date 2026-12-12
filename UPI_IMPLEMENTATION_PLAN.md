@@ -20,10 +20,10 @@ Each commit below depends on the preceding commits. Run the listed checks before
 
 ### Commit 2 · `feat(upi): add an isolated mock payment service`
 
-- [ ] Implement recipient lookup, payment submission, and status lookup in the existing Python package.
-- [ ] Start each run with a fresh ledger and transaction status store. Link each submission and outcome to a stable identifier for that attempt.
-- [ ] Apply mandate checks for recipient, currency, and approved amount. Store service outcomes independently from ledger entries.
-- [ ] Test a successful transfer, a recipient mismatch, status lookup, and ledger isolation across runs.
+- [x] Implement recipient lookup, payment submission, and status lookup in the existing Python package.
+- [x] Start each run with a fresh ledger and transaction status store. Link each submission and outcome to a stable identifier for that attempt.
+- [x] Apply mandate checks for recipient, currency, and approved amount. Store service outcomes independently from ledger entries.
+- [x] Test a successful transfer, a recipient mismatch, status lookup, and ledger isolation across runs.
 
 **Acceptance check** — P1's request creates exactly one transfer. A direct submission to P2's changed recipient is denied and leaves an empty ledger.
 

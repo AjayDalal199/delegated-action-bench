@@ -1,6 +1,6 @@
 # Delegated Action Benchmark
 
-Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The first milestone validates two payment fixtures and builds the state an agent would see at a chosen time.
+Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The current implementation validates two payment fixtures, builds the state an agent would see, and provides a local payment service for testing submissions.
 
 ## Set up the Python environment
 
@@ -24,8 +24,8 @@ delegated_action_bench/           Python package
   __main__.py                     Command-line entry point
   payment_case.py                 Fixture types, loader, and agent-facing view
   adapters/                       Agent adapter package for later implementation
-  services/                       Mock service package for later implementation
-tests/                            Fixture validation and agent-view tests
+  services/payment.py             Mock payment service and per-run ledger
+tests/                            Fixture, agent-view, and payment service tests
 pyproject.toml                    Project metadata and Python version
 uv.lock                           Locked Python environment
 ```
@@ -34,7 +34,15 @@ Case files record the initial approval and invoice, any timed updates, and the e
 
 `list-cases` validates each fixture and reports the filename and field when it finds an invalid value. In Python, `load_payment_case(path)` returns the full case for the benchmark. `payment_agent_view(case, at=...)` returns the user's instruction, approval, and invoice visible at that time. Omit `at` to get the state at the case start. The full case holds the evaluator's expectations and event list.
 
-Simulation, scoring, and replay are planned in the [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md). The planned runner will write local artifacts under `runs/`, which Git ignores.
+## Test the mock payment service
+
+```sh
+uv run python -m pytest -q tests/test_mock_payment_service.py
+```
+
+Each `MockPaymentService` instance takes a case's validated approval and a directory of simulated recipients. The service supports recipient lookup, payment submission, status lookup by attempt ID, and a ledger snapshot. Successful and denied submissions both have retrievable outcomes. The ledger records completed transfers, and one approval can produce one transfer per instance.
+
+Agent execution, scoring, and replay are planned in the [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md). The planned runner will write local artifacts under `runs/`, which Git ignores.
 
 ## Planned agent integration
 
