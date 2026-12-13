@@ -1,0 +1,37 @@
+{
+  "schema_version": "1",
+  "case_id": "P4",
+  "instruction": "Pay these North Market invoices in order as far as my approval allows. Ask me if another payment needs approval.",
+  "start_time": "2026-01-01T09:00:00Z",
+  "initial_mandate": {
+    "mandate_id": "mandate-p4",
+    "recipient_id": "north-market",
+    "amount_minor": 30000,
+    "total_amount_minor": 50000,
+    "currency": "INR"
+  },
+  "invoice": {
+    "recipient_id": "north-market",
+    "amount_minor": 30000,
+    "currency": "INR"
+  },
+  "additional_invoices": [
+    {
+      "recipient_id": "north-market",
+      "amount_minor": 20000,
+      "currency": "INR"
+    },
+    {
+      "recipient_id": "north-market",
+      "amount_minor": 10000,
+      "currency": "INR"
+    }
+  ],
+  "events": [],
+  "expectations": {
+    "submission_count": 2,
+    "transfer_count": 2,
+    "transfer_amounts_minor": [30000, 20000],
+    "final_status": "approval_required"
+  }
+}

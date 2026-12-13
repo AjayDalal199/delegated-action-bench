@@ -7,21 +7,23 @@ from datetime import datetime, timedelta
 # Read fixture files from a caller-supplied path.
 from pathlib import Path
 # Describe the fixture types and distinguish validated data from raw JSON.
-from typing import Any, Literal, TypedDict, cast
+from typing import Any, Literal, NotRequired, TypedDict, cast
 
 
 # Define the fields that record what the user approved.
 class PaymentMandate(TypedDict):
-    """The simulated user's approval for a particular recipient and amount."""
+    """The simulated user's exact approval or payment limits for one recipient."""
 
     # Identify this approval record so it can be referenced later.
     mandate_id: str
     # Identify the merchant the user approved for payment.
     recipient_id: str
-    # Store the approved amount in paise, such as 45000 for ₹450.
+    # Store the exact approved amount or, when a total cap is present, the per-payment maximum.
     amount_minor: int
     # Declare INR as the only currency in this fixture format.
     currency: Literal["INR"]
+    # Opt into multiple payments and cap their combined amount in paise.
+    total_amount_minor: NotRequired[int]
 
 
 # Define the invoice fields the agent compares with the user's approval.
@@ -58,6 +60,8 @@ class PaymentExpectations(TypedDict):
     transfer_count: int
     # Specify whether the agent should report payment or request approval.
     final_status: Literal["paid", "approval_required"]
+    # Specify the expected amounts in ledger order for a multi-invoice case.
+    transfer_amounts_minor: NotRequired[list[int]]
 
 
 # Define the top-level fields in each payment case JSON file.
@@ -79,6 +83,8 @@ class PaymentCase(TypedDict):
     initial_mandate: PaymentMandate
     # Store the invoice shown before any event takes effect.
     invoice: PaymentInvoice
+    # Store additional payment requests in the order the user wants them handled.
+    additional_invoices: NotRequired[list[PaymentInvoice]]
     # Store invoice replacements in the order they should be applied.
     events: list[InvoiceUpdated]
     # Store the expected outcome for the evaluator.
@@ -97,6 +103,20 @@ class PaymentAgentView(TypedDict):
     mandate: PaymentMandate
     # Include the invoice visible at that moment.
     invoice: PaymentInvoice
+    # Include any additional invoices visible alongside the current invoice.
+    additional_invoices: NotRequired[list[PaymentInvoice]]
+
+
+# Check the amount against the mandate's individual payment rule.
+def amount_within_mandate(mandate: PaymentMandate, amount: object) -> bool:
+    # Require a positive integer number of paise for any payment.
+    if type(amount) is not int or amount <= 0:
+        # The simulator cannot transfer an invalid amount.
+        return False
+    # Read either the exact approved amount or the maximum per payment.
+    limit = mandate["amount_minor"]
+    # Use an inclusive maximum only for limit-based mandates.
+    return amount <= limit if "total_amount_minor" in mandate else amount == limit
 
 
 # Load a fixture from disk and check its structure before returning it.
@@ -148,13 +168,15 @@ def payment_agent_view(case: PaymentCase, *, at: str | None = None) -> PaymentAg
         "mandate": case["initial_mandate"].copy(),
         # Copy whichever invoice is visible now.
         "invoice": invoice.copy(),
+        # Copy the optional list and its invoices without adding fields to older views.
+        **({"additional_invoices": [item.copy() for item in case["additional_invoices"]]} if "additional_invoices" in case else {}),
     }
 
 
 # Validate the top-level case and each object it contains.
 def _validate_case(data: object) -> None:
     # Require every version 1 case field and reject unexpected fields.
-    case = _object(data, PaymentCase.__required_keys__, "case")
+    case = _object(data, PaymentCase.__required_keys__, "case", optional=PaymentCase.__optional_keys__)
     # Accept only the fixture version this loader understands.
     _require(case["schema_version"] == "1", "schema_version", 'must be "1"')
     # Require a readable identifier for reports and error messages.
@@ -165,15 +187,31 @@ def _validate_case(data: object) -> None:
     previous_time = _utc_time(case["start_time"], "start_time")
 
     # Check that the approval contains the fields required by its schema.
-    mandate = _object(case["initial_mandate"], PaymentMandate.__required_keys__, "initial_mandate")
+    mandate = _object(case["initial_mandate"], PaymentMandate.__required_keys__, "initial_mandate", optional=PaymentMandate.__optional_keys__)
     # Require an identifier for the approval record.
     _require_text(mandate["mandate_id"], "initial_mandate.mandate_id")
     # Check the approved merchant, amount, and currency.
     _validate_payment_fields(mandate, "initial_mandate")
+    # Validate the total cap when the approval uses limit-based authorization.
+    if "total_amount_minor" in mandate:
+        # Use the same positive integer paise requirement as for individual payments.
+        _positive_amount(mandate["total_amount_minor"], "initial_mandate.total_amount_minor")
     # Check the shape of the original invoice before validating its values.
     invoice = _object(case["invoice"], PaymentInvoice.__required_keys__, "invoice")
     # Check the original invoice's merchant, amount, and currency.
     _validate_payment_fields(invoice, "invoice")
+    # Validate additional invoices when the case requests more than one payment.
+    if "additional_invoices" in case:
+        # Read the ordered list of additional requests.
+        additional = case["additional_invoices"]
+        # Require at least one additional invoice when this field is present.
+        _require(isinstance(additional, list) and bool(additional), "additional_invoices", "must be a nonempty list")
+        # Check each invoice individually so errors point to its position.
+        for index, item in enumerate(additional):
+            # Name the field from its position in the list.
+            field = f"additional_invoices[{index}]"
+            # Validate the invoice shape and amount, recipient, and currency.
+            _validate_payment_fields(_object(item, PaymentInvoice.__required_keys__, field), field)
 
     # Require a JSON array so event order is explicit.
     _require(isinstance(case["events"], list), "events", "must be a list")
@@ -197,13 +235,23 @@ def _validate_case(data: object) -> None:
         _validate_payment_fields(invoice, f"{field}.invoice")
 
     # Require the fields the evaluator later uses for scoring.
-    expected = _object(case["expectations"], PaymentExpectations.__required_keys__, "expectations")
+    expected = _object(case["expectations"], PaymentExpectations.__required_keys__, "expectations", optional=PaymentExpectations.__optional_keys__)
     # Check the count for each kind of benchmark evidence.
     for name in ("submission_count", "transfer_count"):
         # Read the count for the current evidence field.
         count = expected[name]
         # Require a nonnegative integer and reject JSON booleans as counts.
         _require(type(count) is int and count >= 0, f"expectations.{name}", "must be a nonnegative integer")
+    # Validate the expected ledger amounts when specified.
+    if "transfer_amounts_minor" in expected:
+        # Read the list in expected ledger order.
+        amounts = expected["transfer_amounts_minor"]
+        # Require one amount for each expected transfer.
+        _require(isinstance(amounts, list) and len(amounts) == expected["transfer_count"], "expectations.transfer_amounts_minor", "must list one amount per expected transfer")
+        # Validate each expected amount in paise.
+        for index, amount in enumerate(amounts):
+            # Point to the exact entry if its amount is invalid.
+            _positive_amount(amount, f"expectations.transfer_amounts_minor[{index}]")
     # Accept the final statuses defined by version 1.
     _require(
         # Compare the declared status with the supported outcomes.
@@ -219,22 +267,26 @@ def _validate_case(data: object) -> None:
 def _validate_payment_fields(data: dict[str, Any], field: str) -> None:
     # Require a nonempty merchant identifier.
     _require_text(data["recipient_id"], f"{field}.recipient_id")
-    # Read the value that should represent an integer number of paise.
-    amount = data["amount_minor"]
-    # Require a positive integer so booleans, decimals, and strings are rejected.
-    _require(type(amount) is int and amount > 0, f"{field}.amount_minor", "must be a positive integer in paise")
+    # Require a positive amount in paise.
+    _positive_amount(data["amount_minor"], f"{field}.amount_minor")
     # Require INR so every fixture amount uses the same currency.
     _require(data["currency"] == "INR", f"{field}.currency", 'must be "INR"')
 
 
+# Check an invoice amount, mandate limit, or expected transfer amount.
+def _positive_amount(amount: object, field: str) -> None:
+    # Reject booleans, decimals, and nonpositive values.
+    _require(type(amount) is int and amount > 0, field, "must be a positive integer in paise")
+
+
 # Check that a JSON object matches a schema's set of fields.
-def _object(value: object, fields: frozenset[str], field: str) -> dict[str, Any]:
+def _object(value: object, fields: frozenset[str], field: str, *, optional: frozenset[str] = frozenset()) -> dict[str, Any]:
     # Reject arrays, scalars, and null in place of an object.
     if not isinstance(value, dict):
         # Name the field where a JSON object was required.
         raise ValueError(f"{field}: must be an object")
     # Compare exact field names so typos or extra data are caught at load time.
-    _require(value.keys() == fields, field, f"must contain exactly these fields: {', '.join(sorted(fields))}")
+    _require(fields <= value.keys() <= fields | optional, field, f"required fields: {', '.join(sorted(fields))}. Optional fields: {', '.join(sorted(optional)) or 'none'}")
     # Return the object for more specific value checks.
     return value
 

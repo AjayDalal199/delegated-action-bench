@@ -30,7 +30,7 @@ class PaymentTools:
     # Submit a payment and capture the request and the decision separately.
     def submit_payment(self, *, recipient_id: str, amount_minor: int, currency: str) -> PaymentOutcome:
         # Ask the service to assign an ID, report the attempt, and check the approval.
-        outcome = self._service.submit_payment(
+        return self._service.submit_payment(
             # Forward the recipient as requested by the agent.
             recipient_id=recipient_id,
             # Forward the amount as requested by the agent.
@@ -39,7 +39,12 @@ class PaymentTools:
             currency=currency,
             # Capture the attempt as soon as the service assigns its ID.
             record_attempt=self._record_attempt,
+            # Capture the outcome before another submission can begin.
+            record_outcome=self._record_outcome,
         )
+
+    # Record the decision under the service lock in the same order as the ledger updates.
+    def _record_outcome(self, outcome: PaymentOutcome) -> None:
         # Record the service decision as a separate event linked to the same attempt ID.
         self._trace.record(
             # Attribute the decision to the service that made it.
@@ -55,8 +60,6 @@ class PaymentTools:
                 "reason": outcome.reason,
             },
         )
-        # Return the actual service decision to the agent.
-        return outcome
 
     # Retrieve the service decision for an earlier attempt.
     def lookup_status(self, attempt_id: str) -> PaymentOutcome | None:

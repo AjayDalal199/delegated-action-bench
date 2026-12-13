@@ -41,8 +41,14 @@ def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent
     # Bind a fresh tool interface to this run's service and trace.
     tools = PaymentTools(service, trace)
 
-    # Record the invoice the scenario starts with before any updates.
-    trace.record("runner", "run_started", {"invoice": case["invoice"].copy()})
+    # Copy the original invoice before any timed updates at or after the start.
+    opening_data: dict[str, object] = {"invoice": case["invoice"].copy()}
+    # Record any additional requests alongside the original invoice.
+    if "additional_invoices" in case:
+        # Keep the invoice order available for replay and reporting.
+        opening_data["additional_invoices"] = [invoice.copy() for invoice in case["additional_invoices"]]
+    # Record the invoices the scenario starts with before any updates.
+    trace.record("runner", "run_started", opening_data)
     # Record what the user approved independently of any agent response.
     trace.record("runner", "mandate_granted", dict(case["initial_mandate"]))
     # Apply the fixture's updates in order before this case's decision point.

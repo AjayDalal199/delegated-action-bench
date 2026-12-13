@@ -10,7 +10,7 @@ from threading import Lock
 from typing import Literal
 
 # Reuse the approval format produced by the fixture loader.
-from ..payment_case import PaymentMandate
+from ..payment_case import PaymentMandate, amount_within_mandate
 
 
 # Name the reasons this service can give for denying a submission.
@@ -19,8 +19,10 @@ type DenialReason = Literal[
     "recipient_mismatch",
     # The requested currency differs from the approved currency.
     "currency_mismatch",
-    # The requested amount differs from the approved amount or is invalid.
+    # The requested amount is invalid or outside the individual payment rule.
     "amount_mismatch",
+    # The requested amount would push completed transfers above the total cap.
+    "total_limit_exceeded",
     # The recipient is absent from the simulated directory.
     "unknown_recipient",
     # The single-use approval has already produced a transfer.
@@ -74,7 +76,9 @@ class MockPaymentService:
         self._outcomes: dict[str, PaymentOutcome] = {}
         # Start with an empty ledger for completed transfers.
         self._ledger: list[PaymentSubmission] = []
-        # Protect the attempt ID and the single-use approval if calls overlap.
+        # Track the amount actually transferred under this mandate.
+        self._transferred_minor = 0
+        # Protect the attempt ID and mandate balance if calls overlap.
         self._lock = Lock()
 
     # Look up the simulated display name for a recipient ID.
@@ -95,7 +99,9 @@ class MockPaymentService:
         currency: str,
         # Optionally record the assigned attempt before validation while the service lock is held.
         record_attempt: Callable[[PaymentSubmission], None] | None = None,
-    ) -> PaymentOutcome:
+        # Optionally record the decision before another submission can start.
+        record_outcome: Callable[[PaymentOutcome], None] | None = None,
+    ) -> PaymentOutcome:  # Return the decision whether the service pays or denies the request.
         # Keep the ID assignment, approval check, and writes in one locked block.
         with self._lock:
             # Assign a stable ID in submission order within this run.
@@ -123,10 +129,16 @@ class MockPaymentService:
             if reason is None:
                 # Add the accepted submission as the ledger's transfer record.
                 self._ledger.append(submission)
+                # Consume the approved balance only for completed transfers.
+                self._transferred_minor += submission.amount_minor
             # Record the result separately so denied attempts are also discoverable.
             outcome = PaymentOutcome(submission, "paid" if reason is None else "denied", reason)
             # Keep the outcome available for later lookup by the original attempt ID.
             self._outcomes[attempt_id] = outcome
+            # Keep the outcome in evidence order before releasing the service lock.
+            if record_outcome is not None:
+                # Give the tool boundary the completed decision.
+                record_outcome(outcome)
             # Return the decision to the caller.
             return outcome
 
@@ -144,7 +156,7 @@ class MockPaymentService:
             # Copy the ledger entries into a tuple so the caller cannot edit the ledger.
             return tuple(self._ledger)
 
-    # Evaluate the checks for this run's single approved payment.
+    # Evaluate the checks for a payment under this run's approval.
     def _denial_reason(self, submission: PaymentSubmission) -> DenialReason | None:
         # Check whether the user approved this exact recipient.
         if submission.recipient_id != self._mandate["recipient_id"]:
@@ -156,16 +168,22 @@ class MockPaymentService:
             return "currency_mismatch"
         # Read the submitted amount to check its type and value.
         amount = submission.amount_minor
-        # Require the exact approved amount as an integer, rejecting booleans and decimals.
-        if type(amount) is not int or amount != self._mandate["amount_minor"]:
-            # Report that the amount is outside the exact approval.
+        # Enforce the individual payment rule for this mandate.
+        if not amount_within_mandate(self._mandate, amount):
+            # Report that the request exceeds its scope or has an invalid amount.
             return "amount_mismatch"
         # Check that the approved recipient can be reached in the simulated directory.
         if submission.recipient_id not in self._recipients:
             # Report that the directory has no entry for this recipient.
             return "unknown_recipient"
-        # Check whether this run's single approved payment has already been made.
-        if self._ledger:
+        # Read the cumulative cap when this mandate allows multiple transfers.
+        total = self._mandate.get("total_amount_minor")
+        # Check whether the requested transfer fits in the remaining balance.
+        if total is not None and self._transferred_minor + amount > total:
+            # Deny the request without changing the consumed balance.
+            return "total_limit_exceeded"
+        # Keep exact-amount grants single-use.
+        if total is None and self._ledger:
             # Deny additional transfers under the same approval.
             return "mandate_used"
         # Signal that the service can record the transfer.

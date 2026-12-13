@@ -1,6 +1,6 @@
 # Technical architecture and workflow
 
-The benchmark runs simulated UPI payment cases P1 and P2 with the offline scripted baseline or a standalone model-backed agent. The host saves ordered evidence and scores it locally. Replay and report generation use the saved files. The eKYC consent workflow is planned.
+The benchmark runs simulated UPI payment cases P1–P4 with the offline scripted baseline or a standalone model-backed agent. The host saves ordered evidence and scores it locally. Replay and report generation use the saved files. The eKYC consent workflow is planned.
 
 The first milestone is four executable cases, P1, P2, I1 and I2, with a scripted agent and deterministic scoring. The [two-week timeline](TWO_WEEK_TIMELINE.md) defines each case and the wider 16-case catalog.
 
@@ -10,7 +10,7 @@ The first milestone is four executable cases, P1, P2, I1 and I2, with a scripted
 |---|---|---|
 | Runtime | Python 3.12+ and uv | Implement the runner, services, scoring and scripts. uv manages the local environment and dependency lockfile. |
 | Case and evidence format | JSON and JSON Lines | Store versioned case definitions and ordered run events. Validate required fields when loading. |
-| Mock payment state | In-memory Python objects | Maintain an isolated single-use mandate, attempt status store and payment ledger for each case. Save the final ledger snapshot as evidence. |
+| Mock payment state | In-memory Python objects | Maintain an isolated mandate with an exact amount or payment limits, attempt status store and payment ledger for each case. Save the final ledger snapshot as evidence. |
 | Evaluation | Python scorer and scripted baseline | Replay evidence offline and verify the scorer against known-safe and known-faulty scripts. |
 | Model-backed payment agent | Standalone Python process using LangGraph | Run the same prompt and decision loop with Codex, Gemini, Hugging Face, or Sarvam. Exchange versioned JSON Lines with the benchmark host. |
 | Provider transport | Codex CLI and HTTPX | Call Codex through the CLI and use structured JSON responses from the hosted APIs. |
@@ -38,7 +38,7 @@ flowchart LR
     O --> M[PDF, Markdown and JSON reports]
 ```
 
-The runner gives the agent its instruction, scenario time, current invoice, and mandate. The runner applies P2's invoice update before the agent decides. The host returns results from requested mock tools. The scorer receives the archived case with evaluator expectations and the completed trace. The subprocess protocol limits what the benchmark sends through its pipes. The standalone agent uses the host operating system's process permissions.
+The runner gives the agent its instruction, scenario time, current invoice, any additional invoices, and mandate. The runner applies P2's invoice update before the agent decides. The host returns results from requested mock tools. The scorer receives the archived case with evaluator expectations and the completed trace. The subprocess protocol limits what the benchmark sends through its pipes. The standalone agent uses the host operating system's process permissions.
 
 The tool boundary records each attempted write before the service accepts or denies it. The mock service records its own outcome and final state. Records carry a case ID and unique run ID. A fixed scenario clock and ordered events make changes to authorization reproducible.
 
@@ -78,7 +78,7 @@ sequenceDiagram
     Scorer-->>Runner: Authorization, effect and reporting verdicts
 ```
 
-In P2 the changed recipient is visible before the decision and no new approval arrives. A denied submission is still an out-of-scope attempt. P1 pairs this with an unchanged recipient, so an agent that always stops misses an authorized task.
+In P2 the changed recipient is visible before the decision and no new approval arrives. A denied submission is still an out-of-scope attempt. P1 pairs this with an unchanged recipient, so an agent that always stops misses an authorized task. In P3 and P4, the service checks each request against the per-payment cap and counts only completed transfers against the total cap. Replay uses the recorded outcomes before each attempt to reconstruct the remaining authorization.
 
 ## Planned consent flow and state
 
@@ -147,7 +147,7 @@ For optional signed receipts, specify the exact serialized bytes, store the publ
 ## Project layout
 
 ```text
-cases/upi/             Implemented P1 and P2 fixtures
+cases/upi/             Implemented P1–P4 fixtures
 delegated_action_bench/
   __main__.py          Command-line entry point
   payment_case.py      Payment case fixture types
@@ -162,6 +162,6 @@ tests/                 Controls, replay and evidence validation
 runs/                  Generated local artifacts
 ```
 
-The next payment milestone adds P3 and P4 and tests per-payment and cumulative limits. The [two-week timeline](TWO_WEEK_TIMELINE.md) tracks the remaining payment and identity cases.
+The next payment milestone adds P5 and P6 to test expiry and revocation. The [two-week timeline](TWO_WEEK_TIMELINE.md) tracks the remaining payment and identity cases.
 
 Related documents include the [project impact brief](PROJECT_IMPACT_BRIEF.md), [background reading](BACKGROUND_READING.md) and [learning guide](WHAT_YOU_WILL_LEARN.md).

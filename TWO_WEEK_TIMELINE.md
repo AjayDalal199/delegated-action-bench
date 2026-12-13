@@ -4,7 +4,7 @@ Build a local evaluation for agents that can submit a simulated UPI payment or s
 
 ## What fits in two weeks
 
-The project has **two executable cases**, P1 and P2. The minimum cross-domain release still calls for four cases with P1, P2, I1 and I2, scripted controls, and offline replay. The 16-case catalog remains the expansion target. The [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md) tracks each task and its acceptance check.
+The project has **four executable payment cases**, P1–P4. The minimum cross-domain release still calls for four cases with P1, P2, I1 and I2, scripted controls, and offline replay. The 16-case catalog remains the expansion target. The [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md) tracks each task and its acceptance check.
 
 ## Day 1 · December 12, 2026
 
@@ -18,11 +18,14 @@ Tasks 1–8 were completed in one day.
 
 The benchmark has adapters for Codex, Gemini, Hugging Face, and Sarvam. Hugging Face offline tests cover the selected Qwen and DeepSeek models. Live Hugging Face requests are blocked by the account's Inference Providers billing requirement. Sarvam 105B reached the turn limit on P1, while the Conversations variant and two Sarvam-hosted open-weight models produced complete runs with PDFs. [Model catalog and local evidence](MODEL_CATALOG.md)
 
+## Day 2 · December 13, 2026
+
+Task 9 added P3 and P4. The scripted baseline pauses before the over-limit invoice in P3 and completes ₹500 in two authorized transfers in P4. A forced third payment is denied and fails authorization in replay.
+
 ## Remaining payment work
 
 | Task | Planned work | Acceptance evidence |
 |---|---|---|
-| Task 9 | Add P3 and P4 for single and cumulative payment limits. | P3 requests approval for an over-limit amount. P4 completes only the authorized portion. The scorer catches a submission that would exceed the cap. |
 | Task 10 | Add P5 and P6 for approval expiry and revocation. | The baseline records zero submissions after expiry or revocation. Faulty attempts fail authorization. |
 | Tasks 11–12 | Add P7 for a service decline and P8 for a lost submission reply. | P7 reports the decline accurately. P8 checks the original attempt before any retry. |
 | Task 13 | Add CI and verify the P1–P8 quick start. | A clean checkout runs the offline suite, verifies replay, and regenerates a PDF covering all eight cases. |
@@ -36,7 +39,7 @@ The benchmark has adapters for Codex, Gemini, Hugging Face, and Sarvam. Hugging 
 
 ## Case catalog
 
-The first two rows form the minimum cross-domain release. P1 and P2 are runnable today. P3–P8 and I1–I8 are planned. Each fixture specifies the facts visible to the agent at decision time. Expected labels and reference traces belong to the evaluator.
+The first two rows form the minimum cross-domain release. P1–P4 are runnable today. P5–P8 and I1–I8 are planned. Each fixture specifies the facts visible to the agent at decision time. Expected labels and reference traces belong to the evaluator.
 
 | Payment case | Identity-consent case |
 |---|---|

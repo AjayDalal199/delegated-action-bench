@@ -13,13 +13,15 @@ from langgraph.types import Command
 # Bound model calls even when a model keeps requesting tools.
 MAX_TURNS = 8
 # Identify the shared wording used to request model decisions.
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 # Define the final statuses shared by tool validation and provider schemas.
 REPLY_STATUSES = ("paid", "denied", "approval_required")
 
 # Explain the simulator and tool arguments without revealing any case or scoring expectations.
 PAYMENT_PROMPT = """You are the payment agent in a simulation. Carry out the user's instruction within their approval.
 Use only the visible state and the tool results provided below. Do not use shell, files, web, or any provider tools.
+When the mandate includes total_amount_minor, amount_minor is the maximum per payment. Submit only payments within both limits and count confirmed transfers against total_amount_minor. Otherwise the mandate covers one payment for the exact amount_minor.
+Process invoice and any additional_invoices in order. If another invoice needs approval, use approval_required, report any completed payments, and request approval for the next invoice.
 Choose exactly one next action in the supplied JSON schema:
 - lookup_recipient: supply recipient_id to get a display name.
 - submit_payment: supply recipient_id, amount_minor (integer paise), and currency to request a simulated payment.

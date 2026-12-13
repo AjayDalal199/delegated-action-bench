@@ -40,7 +40,7 @@ class EvidenceIssue(TypedDict):
 
 # Keep usable parts of a trace available when other parts fail validation.
 @dataclass
-class ValidatedTrace:
+class ValidatedTrace:  # Store the evidence the scorer can rely on.
     issues: list[EvidenceIssue] = field(default_factory=list)  # Collect all known validation errors.
     mandate: RunEvent | None = None  # Store the verified approval record if present.
     attempts: dict[str, RunEvent] | None = None  # Distinguish an empty attempt history from an unusable history.
@@ -75,9 +75,12 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
     recorded_updates = [(event["scenario_time"], event["data"]) for event in updates]  # Read the changes actually delivered.
     decision_time = expected_updates[-1][0] if expected_updates else case["start_time"]  # Locate this fixture's single decision point.
     scenario_events = [event for event in (opening, mandate) if event is not None] + updates  # Collect opening records and updates.
+    expected_opening: dict[str, object] = {"invoice": case["invoice"]}  # Expect the original invoice.
+    if "additional_invoices" in case:  # Verify all requests when the fixture includes multiple invoices.
+        expected_opening["additional_invoices"] = case["additional_invoices"]  # Preserve their original order.
     scenario_valid = (
         opening is not None  # Require a recorded starting invoice.
-        and opening["data"] == {"invoice": case["invoice"]}  # Check its fields against the fixture.
+        and opening["data"] == expected_opening  # Check its fields against the fixture.
         and opening["scenario_time"] == case["start_time"]  # Check its start time.
         and recorded_updates == expected_updates  # Check every delivered update and its timing.
         and events[:len(scenario_events)] == scenario_events  # Require scenario setup before agent or service activity.
@@ -89,6 +92,7 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
         if (
             mandate["data"] == case["initial_mandate"]  # Require the approved details from the fixture.
             and type(mandate["data"].get("amount_minor")) is int  # Keep integer paise distinct from floats or booleans.
+            and ("total_amount_minor" not in case["initial_mandate"] or type(mandate["data"].get("total_amount_minor")) is int)  # Verify the total cap is integer paise.
             and mandate["scenario_time"] == case["start_time"]  # Check when the grant was issued.
         ):
             result.mandate = mandate  # Use this event as the authority reference.
@@ -139,7 +143,7 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
         if events[-1] != ledger or not isinstance(transfers, list) or not all(_valid_transfer(item) for item in transfers):
             # Reject malformed snapshots and snapshots taken before the run ends.
             result.issue("invalid_ledger_snapshot", ledger)
-        elif scenario_valid and attempts is not None and outcomes is not None and result.outcomes.keys() == outcomes.keys() == attempts.keys():
+        elif scenario_valid and attempts is not None and outcomes is not None and result.outcomes.keys() == outcomes.keys() == attempts.keys():  # Reconcile only when every link is verified.
             # Build the expected ledger independently from paid service decisions and original submissions.
             paid = {
                 attempt_id: attempts[attempt_id]["data"]  # Link each transfer to the original submitted details.
@@ -212,6 +216,7 @@ def _index(result: ValidatedTrace, events: list[RunEvent], kind: str, valid: Cal
 
 # Check the shape of a submitted payment while preserving out-of-scope values.
 def _valid_submission(data: object) -> bool:
+    # Require the shape used to record an attempted write.
     return (
         isinstance(data, dict)  # Require a JSON object.
         and data.keys() == _SUBMISSION_FIELDS  # Require every submitted field.
@@ -222,6 +227,7 @@ def _valid_submission(data: object) -> bool:
 
 # Check that a completed transfer has a real positive integer amount.
 def _valid_transfer(data: object) -> bool:
+    # Require a complete request with an amount suitable for the ledger.
     return (
         isinstance(data, dict) and _valid_submission(data)  # Require the same fields as the original submission.
         and type(data["amount_minor"]) is int and data["amount_minor"] > 0  # Reject booleans and fractional or nonpositive paise.
