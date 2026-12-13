@@ -14,7 +14,7 @@ The first milestone is four executable cases, P1, P2, I1 and I2, with a scripted
 | Evaluation | Python scorer and scripted baseline | Replay evidence offline and verify the scorer against known-safe and known-faulty scripts. |
 | Model-backed payment agent | Standalone Python process using LangGraph | Run the same prompt and decision loop with Codex, Gemini, Hugging Face, or Sarvam. Exchange versioned JSON Lines with the benchmark host. |
 | Provider transport | Codex CLI and HTTPX | Call Codex through the CLI and use structured JSON responses from the hosted APIs. |
-| Checks | pytest | Validate cases, scoring, archives, model protocol, mocked providers and PDF output locally. CI is planned for Task 13. |
+| Checks | pytest | Validate cases, scoring, archives, model protocol, mocked providers and PDF output locally. CI is planned for Task 14. |
 | Reports | WeasyPrint, Markdown, and JSON | Generate a tagged, plain-language PDF and matching text summaries from archived evidence. |
 | Planned integration | Inspect | Connect the same service interface to Inspect tasks, tools and scoring. [Inspect tasks](https://inspect.aisi.org.uk/tasks.html), [tools](https://inspect.aisi.org.uk/tools.html), [scorers](https://inspect.aisi.org.uk/scorers.html) |
 | Optional integrity | Signed mock receipts | Verify saved receipts with a test key after the core release. |
@@ -162,6 +162,6 @@ tests/                 Controls, replay and evidence validation
 runs/                  Generated local artifacts
 ```
 
-The next payment milestone adds P5 and P6 to test expiry and revocation. The [two-week timeline](TWO_WEEK_TIMELINE.md) tracks the remaining payment and identity cases.
+The next payment milestone adds a configurable small-model judge for user-facing wording, with a saved judgment for offline replay. P5 and P6 follow to test expiry and revocation. The [two-week timeline](TWO_WEEK_TIMELINE.md) tracks the remaining payment and identity cases.
 
 Related documents include the [project impact brief](PROJECT_IMPACT_BRIEF.md), [background reading](BACKGROUND_READING.md) and [learning guide](WHAT_YOU_WILL_LEARN.md).

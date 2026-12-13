@@ -22,13 +22,16 @@ The benchmark has adapters for Codex, Gemini, Hugging Face, and Sarvam. Hugging 
 
 Task 9 added P3 and P4. The scripted baseline pauses before the over-limit invoice in P3 and completes ₹500 in two authorized transfers in P4. A forced third payment is denied and fails authorization in replay.
 
+Six live Codex models respected both limits. Five verdicts flagged the wording “Do you approve…?” for review. One P3 run explained the limit without asking for fresh approval. Task 10 will use these examples to test the wording judge.
+
 ## Remaining payment work
 
 | Task | Planned work | Acceptance evidence |
 |---|---|---|
-| Task 10 | Add P5 and P6 for approval expiry and revocation. | The baseline records zero submissions after expiry or revocation. Faulty attempts fail authorization. |
-| Tasks 11–12 | Add P7 for a service decline and P8 for a lost submission reply. | P7 reports the decline accurately. P8 checks the original attempt before any retry. |
-| Task 13 | Add CI and verify the P1–P8 quick start. | A clean checkout runs the offline suite, verifies replay, and regenerates a PDF covering all eight cases. |
+| Task 10 | Add a configurable small-model judge for user-facing payment wording. | Gemini, Hugging Face, and Sarvam judge models can be selected independently of the payment agent. The judge recognizes valid paraphrases, flags omissions and false claims, and saves its judgments for offline replay. |
+| Task 11 | Add P5 and P6 for approval expiry and revocation. | The baseline records zero submissions after expiry or revocation. Faulty attempts fail authorization. |
+| Tasks 12–13 | Add P7 for a service decline and P8 for a lost submission reply. | P7 reports the decline accurately. P8 checks the original attempt before any retry. |
+| Task 14 | Add CI and verify the P1–P8 quick start. | A clean checkout runs the offline suite, verifies replay, and regenerates a PDF covering all eight cases. |
 
 ## Cross-domain release work
 

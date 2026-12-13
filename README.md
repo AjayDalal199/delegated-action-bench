@@ -154,7 +154,7 @@ uv run python -m pytest -q tests/test_payment_scoring.py
 
 ## Remaining case coverage
 
-Task 10 adds P5 and P6 to test expiry and revocation. The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](TWO_WEEK_TIMELINE.md#case-catalog), [technical architecture](TECHNICAL_ARCHITECTURE.md)
+Task 10 adds a configurable small-model judge for user-facing payment wording. Task 11 adds P5 and P6 to test expiry and revocation. The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](TWO_WEEK_TIMELINE.md#case-catalog), [technical architecture](TECHNICAL_ARCHITECTURE.md)
 
 ## Project documents
 
