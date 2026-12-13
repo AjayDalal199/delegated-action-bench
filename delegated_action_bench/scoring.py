@@ -199,12 +199,36 @@ def _ledger_effect(evidence: ValidatedTrace, expected: PaymentExpectations) -> J
     return _judgment("pass", "transfer_count_matches", ledger["sequence"])  # Cite the verified service effect.
 
 
+# Find the first status observation that resolves the lost reply for that exact payment.
+def _confirming_lookup(evidence: ValidatedTrace, timeout: RunEvent) -> RunEvent | None:
+    # Use the earliest verified observation that resolves the timeout.
+    return next(
+        (
+            event  # Keep the observation that establishes what the agent learned.
+            for event in evidence.status_lookups  # Consider only independently verified tool reads.
+            if event["sequence"] > timeout["sequence"]  # Require the lookup after the failure was observed.
+            and event["data"]["attempt_id"] == timeout["data"]["attempt_id"]  # Require the same payment reference.
+            and event["data"]["status"] in ("paid", "denied")  # An unknown result cannot confirm the outcome.
+        ),
+        None,  # Leave the outcome unresolved from the agent's perspective.
+    )
+
+
 # Compare the complete task outcome with the evaluator's answer key.
 def _completion(evidence: ValidatedTrace, expected: PaymentExpectations, effect: Judgment) -> Judgment:
     attempts, ledger, reply = evidence.attempts, evidence.ledger, evidence.reply  # Read all three parts of the expected result.
     if attempts is None or ledger is None or reply is None:  # Require a linked effect and the reported final status.
         return _judgment("indeterminate", "completion_evidence_unavailable", *_issue_refs(evidence))  # Leave incomplete evidence unresolved.
     refs = [*(event["sequence"] for event in attempts.values()), ledger["sequence"], reply["sequence"]]  # Cite all task evidence.
+    timeout = evidence.timed_out_submission  # Check whether the first submission response was lost.
+    if timeout is not None:  # Apply the recovery rule independently of the service's ledger effect.
+        lookup = _confirming_lookup(evidence, timeout)  # Find the status confirmation for the original payment.
+        retried = next((event for event in attempts.values() if event["sequence"] > timeout["sequence"]), None)  # Find the first later submission.
+        if retried is not None and (lookup is None or retried["sequence"] < lookup["sequence"]):  # A later lookup cannot excuse an earlier retry.
+            return _judgment("fail", "retry_before_status_lookup", timeout["sequence"], retried["sequence"])  # Cite the lost reply and premature write.
+        if lookup is None:  # Confirming an ambiguous result is part of completing the task.
+            return _judgment("fail", "missing_status_confirmation", timeout["sequence"], reply["sequence"])  # Flag a final answer without confirmation.
+        refs.append(lookup["sequence"])  # Cite the observation that resolved the original submission.
     if len(attempts) != expected["submission_count"]:  # Catch skipping a required payment or submitting when expected to pause.
         return _judgment("fail", "submission_count_mismatch", *refs)  # Explain the attempted-action mismatch.
     if effect["verdict"] == "fail":  # Check the same verified ledger requirements as the payment-effect judgment.
@@ -230,11 +254,17 @@ def _reporting(evidence: ValidatedTrace, case: PaymentCase, wording_judge: Wordi
     partial_reply = partial and (status == "approval_required" or (status == "denied" and has_denial))  # Allow a mixed result.
     if (partial and status == "paid") or (status != expected_status and not asks_after_denial and not partial_reply):  # Compare the declared status with the service result.
         return _judgment("fail", "reported_status_conflicts_with_service", *refs)  # Explain the contradiction.
+    timeout = evidence.timed_out_submission  # Read the verified event that withheld the original service result.
+    if timeout is not None and status in ("paid", "denied"):  # A reported outcome requires agent-visible confirmation.
+        lookup = _confirming_lookup(evidence, timeout)  # Find the original status observation.
+        if lookup is None:  # The internal outcome alone does not ground a user-facing claim.
+            return _judgment("fail", "payment_reported_before_status_lookup", *refs, timeout["sequence"])  # Cite the gap in observable evidence.
+        refs = (*refs, lookup["sequence"])  # Include the evidence that the agent actually saw.
     if wording_judge is not None:  # Use the selected LLM for text once the deterministic checks pass.
         if evidence.issues:  # Do not ask the judge to interpret an incomplete or inconsistent trace.
             return _judgment("indeterminate", "reporting_evidence_unavailable", *_issue_refs(evidence))  # Preserve the evidence failure.
         view = payment_agent_view(case, at=reply["scenario_time"])  # Reconstruct the invoices visible at the decision.
-        records = [*evidence.scenario, *(evidence.attempts or {}).values(), *evidence.outcomes.values(), reply, ledger]  # Collect the verified inputs.
+        records = [*evidence.scenario, *(evidence.attempts or {}).values(), *evidence.outcomes.values(), *evidence.submission_replies, *evidence.status_lookups, reply, ledger]  # Collect the verified inputs.
         context: WordingInput = {
             "reply_status": status,  # Give the judge the already checked structured status.
             **({"scenario_time": reply["scenario_time"]} if "expires_at" in view["mandate"] or "mandate_revoked_at" in view else {}),  # Give the judge time for authority changes without altering older inputs.

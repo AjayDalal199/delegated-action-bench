@@ -1,7 +1,11 @@
 """Agent-facing payment tools that record calls and service results."""
 
 # Convert immutable payment records into JSON-compatible dictionaries.
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
+# Keep response delivery and status observations in order when tool calls overlap.
+from threading import Lock
+# Give the simulated timeout a distinct status.
+from typing import Literal
 
 # Use the shared event envelope and simulated clock.
 from .evidence import PaymentTrace
@@ -9,14 +13,27 @@ from .evidence import PaymentTrace
 from .services.payment import MockPaymentService, PaymentOutcome, PaymentSubmission
 
 
+# Represent a tool reply that reveals no service outcome.
+@dataclass(frozen=True)
+class SubmissionTimeout:  # Carry only the preassigned reference and transport status.
+    attempt_id: str  # Identify the original submission for status lookup.
+    status: Literal["timeout"] = "timeout"  # Tell the agent that the service reply was lost.
+
+
 # Offer an adapter the same operations used by the scripted agent.
 class PaymentTools:
     # Bind the tool calls to the service and trace belonging to this run.
-    def __init__(self, service: MockPaymentService, trace: PaymentTrace) -> None:
+    def __init__(self, service: MockPaymentService, trace: PaymentTrace, *, lose_first_reply: bool = False) -> None:
         # Route agent requests through the mock service.
         self._service = service
         # Save tool and outcome records in the run's trace.
         self._trace = trace
+        # Apply the timeout only in fixtures that enable the simulated transport fault.
+        self._lose_first_reply = lose_first_reply
+        # Remember whether the first reply still needs to be suppressed.
+        self._first_reply_pending = lose_first_reply
+        # Serialize submission replies and status observations.
+        self._lock = Lock()
 
     # Find the display name for a simulated recipient ID.
     def lookup_recipient(self, recipient_id: str) -> str | None:
@@ -27,21 +44,32 @@ class PaymentTools:
         # Send the lookup result back to the agent.
         return name
 
-    # Submit a payment and capture the request and the decision separately.
-    def submit_payment(self, *, recipient_id: str, amount_minor: int, currency: str) -> PaymentOutcome:
-        # Ask the service to assign an ID, report the attempt, and check the approval.
-        return self._service.submit_payment(
-            # Forward the recipient as requested by the agent.
-            recipient_id=recipient_id,
-            # Forward the amount as requested by the agent.
-            amount_minor=amount_minor,
-            # Forward the currency as requested by the agent.
-            currency=currency,
-            # Capture the attempt as soon as the service assigns its ID.
-            record_attempt=self._record_attempt,
-            # Capture the outcome before another submission can begin.
-            record_outcome=self._record_outcome,
-        )
+    # Submit a payment and capture what the agent actually receives.
+    def submit_payment(self, *, recipient_id: str, amount_minor: int, currency: str) -> PaymentOutcome | SubmissionTimeout:
+        # Keep the tool's observation in order with subsequent tool calls.
+        with self._lock:
+            # Record the service's submission and outcome before returning any reply.
+            outcome = self._service.submit_payment(
+                recipient_id=recipient_id,  # Forward the requested payee.
+                amount_minor=amount_minor,  # Forward the exact amount in paise.
+                currency=currency,  # Forward the currency to the service.
+                record_attempt=self._record_attempt,  # Record the request before the service applies checks.
+                record_outcome=self._record_outcome,  # Keep the actual service outcome for evidence.
+            )
+            # Keep the existing tool responses and logs for other scenarios.
+            if not self._lose_first_reply:
+                # Deliver the immediate service result unchanged.
+                return outcome
+            # Identify the submission whose response would be delivered.
+            attempt_id = outcome.submission.attempt_id
+            # Replace only the first response with a simulated timeout.
+            reply = SubmissionTimeout(attempt_id) if self._first_reply_pending else outcome
+            # Let subsequent submissions receive their actual service response.
+            self._first_reply_pending = False
+            # Save the transport result separately from the service's decision.
+            self._trace.record("tool_boundary", "submission_reply", {"attempt_id": attempt_id, "status": reply.status})
+            # Send only the response that the simulated agent can observe.
+            return reply
 
     # Record the decision under the service lock in the same order as the ledger updates.
     def _record_outcome(self, outcome: PaymentOutcome) -> None:
@@ -63,23 +91,21 @@ class PaymentTools:
 
     # Retrieve the service decision for an earlier attempt.
     def lookup_status(self, attempt_id: str) -> PaymentOutcome | None:
-        # Query the status store without submitting a new payment.
-        outcome = self._service.lookup_status(attempt_id)
-        # Record the lookup and whether it returned a status.
-        self._trace.record(
-            # Attribute the lookup to the tool boundary.
-            "tool_boundary",
-            # Identify a status lookup so it cannot be mistaken for a submission.
-            "status_lookup",
-            {
-                # Link the lookup to the requested attempt.
-                "attempt_id": attempt_id,
-                # Keep the observed status or an empty value when the attempt was unknown.
-                "status": outcome.status if outcome is not None else None,
-            },
-        )
-        # Return the previously recorded service result.
-        return outcome
+        # Keep lookup evidence ordered with the submission replies it can observe.
+        with self._lock:
+            # Query the status store without submitting a new payment.
+            outcome = self._service.lookup_status(attempt_id)
+            # Record the lookup and whether it returned a status.
+            self._trace.record(
+                "tool_boundary",  # Identify the caller's tool boundary as the source.
+                "status_lookup",  # Record a read rather than a new payment request.
+                {
+                    "attempt_id": attempt_id,  # Identify the original submission the agent requested.
+                    "status": outcome.status if outcome is not None else None,  # Keep unknown references unresolved.
+                },
+            )
+            # Return the previously recorded service result to the agent.
+            return outcome
 
     # Capture the submission details before the service checks the approval.
     def _record_attempt(self, submission: PaymentSubmission) -> None:

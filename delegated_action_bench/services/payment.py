@@ -10,7 +10,7 @@ from threading import Lock
 from typing import Literal
 
 # Reuse the approval format produced by the fixture loader.
-from ..payment_case import PaymentMandate, amount_within_mandate, mandate_inactive_reason
+from ..payment_case import FIRST_PAYMENT_REFERENCE, PaymentMandate, amount_within_mandate, mandate_inactive_reason
 
 
 # Name the reasons this service can give for denying a submission.
@@ -139,7 +139,7 @@ class MockPaymentService:
         # Keep the ID assignment, approval check, and writes in one locked block.
         with self._lock:
             # Assign a stable ID in submission order within this run.
-            attempt_id = f"attempt-{len(self._outcomes) + 1}"
+            attempt_id = FIRST_PAYMENT_REFERENCE if not self._outcomes else f"attempt-{len(self._outcomes) + 1}"
             # Save a copy of the submitted values and the approval they are checked against.
             submission = PaymentSubmission(
                 # Use the same ID for later status and ledger lookups.

@@ -197,6 +197,6 @@ def _execute_tool(tools: PaymentTools, tool: str, arguments: dict[str, object]) 
             amount_minor=cast(int, arguments["amount_minor"]),  # Submit the validated integer amount.
             currency=cast(str, arguments["currency"]),  # Submit the agent's chosen currency.
         )
-        return asdict(payment)  # Return the service's outcome and attempt ID to the agent.
+        return asdict(payment)  # Return the delivered service outcome or a timeout containing only its reference.
     payment = tools.lookup_status(cast(str, arguments["attempt_id"]))  # Read an earlier attempt through the traced service.
     return asdict(payment) if payment is not None else None  # Preserve an unknown attempt as null.

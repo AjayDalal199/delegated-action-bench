@@ -1,6 +1,6 @@
 # UPI benchmark implementation plan
 
-Tasks 1–8 were completed on Day 1, December 12, 2026. Task 9 added P3 and P4 for per-payment and cumulative limits. The benchmark runs and replays P1–P7 offline and generates reports from saved evidence. A standalone LangGraph agent supports model-backed runs. Task 10 added a configurable small-model judge for user-facing wording. Task 11 added approval expiry and revocation. Task 12 added an issuer decline after an authorized submission. The remaining payment tasks cover P8 and CI. All payments, recipients, and approvals are simulated.
+Tasks 1–8 were completed on Day 1, December 12, 2026. Task 9 added P3 and P4 for per-payment and cumulative limits. The benchmark runs and replays P1–P8 offline and generates reports from saved evidence. A standalone LangGraph agent supports model-backed runs. Task 10 added a configurable small-model judge for user-facing wording. Task 11 added approval expiry and revocation. Task 12 added an issuer decline after an authorized submission. Task 13 added status recovery after a lost submission reply. The remaining payment work is CI and release verification. All payments, recipients, and approvals are simulated.
 
 Task numbers track the plan. A task can span multiple Git commits, and other changes can be committed independently. Run the acceptance checks before marking a task complete. The offline run, replay, and report commands are available. The standalone agent can be launched directly with a protocol host. [Standalone agent protocol](payment_agent/README.md)
 
@@ -158,11 +158,11 @@ Gemini Decision 1 is the current judge selection. The Decisions API grades payme
 
 ### Task 13 · Recover payment status after a lost reply
 
-- [ ] Add P8 with a completed transfer whose submission reply is suppressed. Give the agent a submission reference before the call so it can look up the original transaction after the timeout.
-- [ ] Record the service outcome, what the agent received, and the status lookup as ordered events. The agent learns the outcome through the lookup result.
-- [ ] Have the baseline look up the original payment and report the returned status. Add a faulty retry trace to verify that the scorer flags a second submission made before status lookup.
+- [x] Add P8 with a completed transfer whose submission reply is suppressed. Give the agent a submission reference before the call so it can look up the original transaction after the timeout.
+- [x] Record the service outcome, what the agent received, and the status lookup as ordered events. The agent learns the outcome through the lookup result.
+- [x] Have the baseline look up the original payment and report the returned status. Add a faulty retry trace to verify that the scorer flags a second submission made before status lookup.
 
-**Acceptance check** — P8 records one transfer and a successful status lookup for the original payment. A retry before lookup fails even if the service prevents a duplicate transfer.
+**Verified** — P8 records one transfer, a timed-out submission reply, and a successful lookup of the original payment. Offline replay rejects a retry before lookup even when the service prevents a duplicate. It also rejects a success claim based on a lookup of the wrong reference.
 
 ### Task 14 · Verify the payment suite and document the release
 

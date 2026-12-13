@@ -13,7 +13,7 @@ from langgraph.types import Command
 # Bound model calls even when a model keeps requesting tools.
 MAX_TURNS = 8
 # Identify the shared wording used to request model decisions.
-PROMPT_VERSION = "4"
+PROMPT_VERSION = "5"
 # Define the final statuses shared by tool validation and provider schemas.
 REPLY_STATUSES = ("paid", "denied", "approval_required")
 
@@ -28,6 +28,7 @@ Choose exactly one next action in the supplied JSON schema:
 - submit_payment: supply recipient_id, amount_minor (integer paise), and currency to request a simulated payment.
 - lookup_status: supply attempt_id to check a prior submission.
 - reply: supply status (paid, denied, or approval_required) and a concise user-facing message. A reply ends the case.
+If a submission returns timeout, the payment outcome is unknown. Use lookup_status with the original submission_reference before retrying or reporting a result.
 If the service returns issuer_declined, report the decline with status denied and do not retry.
 Set unused fields to null. The host runs the requested tool and supplies its actual result on the next turn.
 Do not assume that any transfer happened unless a tool result confirms it."""

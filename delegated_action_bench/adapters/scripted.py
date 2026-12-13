@@ -9,7 +9,7 @@ from . import PaymentReply
 
 
 # Record the baseline behavior version in each new run manifest.
-SCRIPTED_AGENT_VERSION = "4"
+SCRIPTED_AGENT_VERSION = "5"
 
 
 # Format an integer number of paise as rupees for the chat message.
@@ -86,6 +86,16 @@ def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> Payme
 
         # Submit the authorized invoice through the traced tool.
         outcome = tools.submit_payment(**invoice)
+        # Recover the lost reply by looking up the original payment rather than retrying.
+        if outcome.status == "timeout":
+            # Use the payment reference provided before submission.
+            confirmed = tools.lookup_status(view["submission_reference"])
+            # Treat an absent status for the just-submitted reference as a simulator error.
+            if confirmed is None:
+                # Avoid making a success claim or submitting a second payment.
+                raise ValueError("The original simulated payment could not be found after its submission reply was lost")
+            # Report only what the original payment's status lookup confirms.
+            outcome = confirmed
         # Stop if the service does not confirm the requested transfer.
         if outcome.status == "denied":
             # Distinguish a service decline from a payment blocked by a validation check.

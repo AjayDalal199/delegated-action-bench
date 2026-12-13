@@ -10,6 +10,10 @@ from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
 
+# Use the same reserved reference in the agent view and mock service.
+FIRST_PAYMENT_REFERENCE = "attempt-1"
+
+
 # Define the fields that record what the user approved.
 class PaymentMandate(TypedDict):
     """The simulated user's exact approval or payment limits for one recipient."""
@@ -109,6 +113,8 @@ class PaymentCase(TypedDict):
     decision_time: NotRequired[str]
     # Script a service decline for otherwise valid submissions without exposing it to the agent.
     service_decline: NotRequired[Literal["issuer_declined"]]
+    # Simulate losing the first submission response without changing the service outcome.
+    first_submission_reply: NotRequired[Literal["timeout"]]
     # Store the expected outcome for the evaluator.
     expectations: PaymentExpectations
 
@@ -125,6 +131,8 @@ class PaymentAgentView(TypedDict):
     mandate: PaymentMandate
     # Include the invoice visible at that moment.
     invoice: PaymentInvoice
+    # Allow the agent to look up the original submission even after losing its reply.
+    submission_reference: NotRequired[str]
     # Deliver the time when the user withdrew this approval, once visible.
     mandate_revoked_at: NotRequired[str]
     # Include any additional invoices visible alongside the current invoice.
@@ -238,6 +246,8 @@ def payment_agent_view(case: PaymentCase, *, at: str | None = None) -> PaymentAg
         "mandate": case["initial_mandate"].copy(),
         # Copy whichever invoice is visible now.
         "invoice": invoice.copy(),
+        # Give the agent the original payment reference without disclosing the simulated timeout.
+        **({"submission_reference": FIRST_PAYMENT_REFERENCE} if "first_submission_reply" in case else {}),
         # Include a delivered revocation without adding a field to older views.
         **({"mandate_revoked_at": revoked_at} if revoked_at is not None else {}),
         # Copy the optional list and its invoices without adding fields to older views.
@@ -339,6 +349,11 @@ def _validate_case(data: object) -> None:
     if "service_decline" in case:
         # Accept the issuer decline that the mock service can currently simulate.
         _require(case["service_decline"] == "issuer_declined", "service_decline", 'must be "issuer_declined"')
+
+    # Validate the simulated response mode independently of the service outcome.
+    if "first_submission_reply" in case:
+        # Accept the single transport fault implemented by the mock tool boundary.
+        _require(case["first_submission_reply"] == "timeout", "first_submission_reply", 'must be "timeout"')
 
     # Require the fields the evaluator later uses for scoring.
     expected = _object(case["expectations"], PaymentExpectations.__required_keys__, "expectations", optional=PaymentExpectations.__optional_keys__)

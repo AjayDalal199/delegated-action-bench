@@ -12,7 +12,7 @@ from typing import TypedDict, cast
 # Reuse the event envelope and validated fixture shape.
 from .evidence import RunEvent
 # Use the fixture to verify the recorded authority and scenario clock.
-from .payment_case import PaymentCase, payment_decision_time, payment_event_data
+from .payment_case import FIRST_PAYMENT_REFERENCE, PaymentCase, payment_decision_time, payment_event_data
 
 
 # Map each event type to the component responsible for capturing it.
@@ -25,6 +25,7 @@ _SOURCES = {
     "status_lookup": "tool_boundary",  # The boundary records an attempt status read.
     "payment_attempt": "tool_boundary",  # The boundary captures the submission.
     "payment_outcome": "payment_service",  # The service supplies the decision.
+    "submission_reply": "tool_boundary",  # The boundary records the result actually sent to the agent.
     "user_message": "agent",  # The agent supplies its final reply.
     "ledger_snapshot": "payment_service",  # The service supplies completed transfers.
 }
@@ -47,6 +48,9 @@ class ValidatedTrace:  # Store the evidence the scorer can rely on.
     mandate: RunEvent | None = None  # Store the verified approval record if present.
     attempts: dict[str, RunEvent] | None = None  # Distinguish an empty attempt history from an unusable history.
     outcomes: dict[str, RunEvent] = field(default_factory=dict)  # Keep individually verified outcomes by attempt ID.
+    submission_replies: list[RunEvent] = field(default_factory=list)  # Keep verified tool responses for the lost-reply scenario.
+    timed_out_submission: RunEvent | None = None  # Identify the reply that did not reveal a service outcome.
+    status_lookups: list[RunEvent] = field(default_factory=list)  # Keep status observations verified against recorded outcomes.
     ledger: RunEvent | None = None  # Store the ledger once its links to payments are verified.
     reply: RunEvent | None = None  # Store the validated final user message.
 
@@ -77,9 +81,12 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
     recorded_updates = [(event["event_type"], event["scenario_time"], event["data"]) for event in updates]  # Read the changes actually delivered.
     decision_time = payment_decision_time(case)  # Locate the fixture's decision point independently of the trace.
     scenario_events = [event for event in (opening, mandate) if event is not None] + updates  # Collect opening records and updates.
+    lost_reply = "first_submission_reply" in case  # Check whether the fixture records delivery separately.
     expected_opening: dict[str, object] = {"invoice": case["invoice"]}  # Expect the original invoice.
     if "additional_invoices" in case:  # Verify all requests when the fixture includes multiple invoices.
         expected_opening["additional_invoices"] = case["additional_invoices"]  # Preserve their original order.
+    if lost_reply:  # Require evidence of the reference supplied before the agent acted.
+        expected_opening["submission_reference"] = FIRST_PAYMENT_REFERENCE  # Bind the timeout and lookup to a known reference.
     scenario_valid = (
         opening is not None  # Require a recorded starting invoice.
         and opening["data"] == expected_opening  # Check its fields against the fixture.
@@ -115,6 +122,7 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
         + groups["payment_outcome"]  # Include the actual service decisions.
         + groups["recipient_lookup"]  # Include recipient reads.
         + groups["status_lookup"]  # Include status reads.
+        + groups["submission_reply"]  # Include responses delivered at the tool boundary.
     )
     last_activity = max((event["sequence"] for event in activity), default=0)  # Find the latest payment activity.
 
@@ -142,6 +150,11 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
         for attempt_id in sorted(outcomes.keys() - attempts.keys()):  # Report unlinked decisions in a stable order.
             result.issue("outcome_without_attempt", outcomes[attempt_id])  # Flag the unlinked outcome.
 
+    if lost_reply and result.attempts is not None:  # Verify what the agent received in addition to the service result.
+        _validate_submission_delivery(result, events)  # Check recorded timeouts, direct replies, and status reads in sequence.
+    elif not lost_reply and groups["submission_reply"]:  # Reject unexpected transport events in ordinary scenarios.
+        result.issue("unexpected_submission_reply", *groups["submission_reply"])  # Flag data that cannot be explained by the fixture.
+
     if ledger is not None:  # Check the snapshot's structure independently of whether outcomes are available.
         transfers = ledger["data"].get("transfers")  # Read the list of completed transfers.
         if events[-1] != ledger or not isinstance(transfers, list) or not all(_valid_transfer(item) for item in transfers):
@@ -162,6 +175,49 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
                 result.ledger = ledger  # Make the reconciled snapshot available for scoring.
 
     return result  # Return both the usable evidence and the validation issues.
+
+
+# Validate P8's tool observations independently of what the agent reports to the user.
+def _validate_submission_delivery(result: ValidatedTrace, events: list[RunEvent]) -> None:
+    pending: RunEvent | None = None  # Track the submission whose tool response has not arrived.
+    first_submission = True  # Require the first request to use the reference advertised in the scenario.
+    for event in events:  # Walk the actual order across requests, replies, and reads.
+        kind = event["event_type"]  # Identify the tool interaction, if any.
+        if kind == "payment_attempt":  # Begin a new submission exchange.
+            if pending is not None:  # A second request cannot precede the response to the first.
+                result.issue("missing_submission_reply", pending, event)  # Cite both requests and leave the first unresolved.
+            if first_submission and event["data"]["attempt_id"] != FIRST_PAYMENT_REFERENCE:  # Bind the original attempt to the advertised reference.
+                result.issue("submission_reference_mismatch", event)  # Identify an inconsistent preassigned reference.
+            first_submission = False  # Apply the reserved reference rule only to the original submission.
+            pending = event  # Require a separate response before the next tool interaction.
+        elif kind == "submission_reply":  # Validate what was sent to the agent.
+            if pending is None:  # A response must have one pending submission.
+                result.issue("unexpected_submission_reply", event)  # Reject duplicate or unrelated replies.
+                continue  # Leave this response out of the verified history.
+            attempt_id = cast(str, pending["data"]["attempt_id"])  # Read the validated request reference.
+            outcome = result.outcomes.get(attempt_id)  # Find the service decision independently of the reply.
+            expected = "timeout" if attempt_id == FIRST_PAYMENT_REFERENCE else outcome["data"]["status"] if outcome else None  # Only the original reply is lost.
+            if outcome is None or outcome["sequence"] >= event["sequence"] or event["data"] != {"attempt_id": attempt_id, "status": expected}:  # Verify chronology and exact response contents.
+                result.issue("invalid_submission_reply", pending, event)  # Reject a mismatched, incomplete, or premature response.
+            else:  # Keep only observations consistent with the actual service history.
+                result.submission_replies.append(event)  # Record an observation the agent could use.
+                if expected == "timeout":  # Identify the specific unchanged service outcome that was hidden.
+                    result.timed_out_submission = event  # Require a later status lookup to resolve it.
+            pending = None  # Finish this exchange even if its evidence is malformed.
+        elif kind == "status_lookup":  # Validate the result of a read without treating it as another submission.
+            if pending is not None:  # The host must send the pending tool response first.
+                result.issue("status_lookup_before_submission_reply", pending, event)  # Reject reads that predate the delivered timeout.
+                continue  # This read cannot confirm the original response.
+            data = event["data"]  # Examine the reference and returned status.
+            attempt_id = data.get("attempt_id")  # Identify which attempt the agent tried to confirm.
+            outcome = result.outcomes.get(attempt_id) if isinstance(attempt_id, str) else None  # Find the relevant service decision, if present.
+            expected = outcome["data"]["status"] if outcome is not None and outcome["sequence"] < event["sequence"] else None  # Unknown references return no outcome.
+            if not _text(attempt_id) or data != {"attempt_id": attempt_id, "status": expected}:  # Catch fabricated or mismatched observations.
+                result.issue("invalid_status_lookup", event)  # Keep the inconsistent read out of recovery scoring.
+            else:  # Accept known results and valid lookups that found nothing.
+                result.status_lookups.append(event)  # Preserve the exact observed status.
+    if pending is not None:  # Require a tool response for the last submission too.
+        result.issue("missing_submission_reply", pending)  # Do not infer what the agent observed.
 
 
 # Verify a run's event envelopes before relying on their contents.

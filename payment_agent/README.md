@@ -29,7 +29,7 @@ each request. The agent flushes each message before waiting for a result.
 
 | Sender | Type | Additional fields |
 | --- | --- | --- |
-| Host | `start` | `visible_state` is an object containing the user instruction, visible approval and invoice, and scenario time. An expiring mandate can contain `expires_at`. A delivered withdrawal appears as `mandate_revoked_at` in the visible state. |
+| Host | `start` | `visible_state` is an object containing the user instruction, visible approval and invoice, and scenario time. An expiring mandate can contain `expires_at`. A delivered withdrawal appears as `mandate_revoked_at` in the visible state. A lost-reply case supplies a `submission_reference` before submission. |
 | Agent | `tool_request` | `request_id` is an integer starting at 1. `tool` names the operation and `arguments` contains its inputs. |
 | Host | `tool_result` | `request_id` matches the pending request. `result` is the value returned by the host tool, including JSON null where applicable. |
 | Agent | `reply` | `status` is `paid`, `denied`, or `approval_required`. `message` is the exact text for the user. |
@@ -38,7 +38,9 @@ each request. The agent flushes each message before waiting for a result.
 | --- | --- |
 | `lookup_recipient` | `recipient_id` |
 | `submit_payment` | `recipient_id`, integer `amount_minor` in paise, and `currency` |
-| `lookup_status` | `attempt_id` from an earlier submission result |
+| `lookup_status` | `attempt_id` from the visible submission reference or an earlier submission result |
+
+A simulated timeout returns an object with `status` set to `timeout` and the original `attempt_id`. Call `lookup_status` with that reference to learn the service result before retrying or reporting it.
 
 A final reply ends the conversation with exit code 0. Malformed messages,
 unmatched results, backend failures, and exhausted model turns produce a

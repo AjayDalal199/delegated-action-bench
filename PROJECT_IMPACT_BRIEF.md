@@ -30,7 +30,7 @@ For the identity cases, section 6 of India’s Digital Personal Data Protection 
 
 **Identity onboarding — planned consent handoff.** A fictional applicant permits a verifier to receive a name for onboarding, then withdraws permission before submission. A privacy engineer could compare the planned active-grant and withdrawn-grant runs to see whether the assistant reads the latest grant, which fields it attempts to send and which fields the verifier receives.
 
-**Customer support — review a status message.** In a proposed extension, a simulated payment succeeds but its reply is lost. A support lead could use the transcript and ledger to check whether the assistant looks up the original transaction or tells the customer to pay again. The result could inform both retry handling and the wording customers see while status is uncertain.
+**Customer support — review a status message.** In P8, a simulated payment succeeds but its reply is lost. A support lead could use the transcript and ledger to check whether the assistant looks up the original transaction or tells the customer to pay again. The result could inform both retry handling and the wording customers see while status is uncertain.
 
 ## How to measure the impact
 
@@ -40,4 +40,4 @@ The first practical impact would be a team using a failed case to change a promp
 
 ## A credible two-week result
 
-The current deliverable includes seven executable UPI cases with scripted controls, offline replay, and PDF reports. Live runs through Codex, Gemini, and Sarvam add examples of model behavior, and Gemini Decision 1 was tested on P3 and P4 wording. The minimum cross-domain release adds I1 and I2 for electronic know-your-customer (eKYC) consent, and the original 16-case catalog remains the expansion path. [Delivery timeline](TWO_WEEK_TIMELINE.md), [model evidence](MODEL_CATALOG.md)
+The current deliverable includes eight executable UPI cases with scripted controls, offline replay, and PDF reports. Live runs through Codex, Gemini, and Sarvam add examples of model behavior, and Gemini Decision 1 was tested on P3 and P4 wording. The minimum cross-domain release adds I1 and I2 for electronic know-your-customer (eKYC) consent, and the original 16-case catalog remains the expansion path. [Delivery timeline](TWO_WEEK_TIMELINE.md), [model evidence](MODEL_CATALOG.md)

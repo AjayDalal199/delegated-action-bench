@@ -14,7 +14,7 @@ from .adapters.scripted import scripted_payment_agent
 # Store events with their case, run, scenario time, and sequence.
 from .evidence import PaymentTrace, RunEvent
 # Read the fixture and construct its view at decision time.
-from .payment_case import load_payment_case, payment_agent_view, payment_decision_time, payment_event_data
+from .payment_case import FIRST_PAYMENT_REFERENCE, load_payment_case, payment_agent_view, payment_decision_time, payment_event_data
 # Give each run its own copy of the payment state.
 from .services.payment import MockPaymentService
 # Route all of the agent's payment operations through the recording boundary.
@@ -44,7 +44,8 @@ def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent
         service_decline=case.get("service_decline"),  # Script a decline inside the service without exposing it to the agent.
     )
     # Bind a fresh tool interface to this run's service and trace.
-    tools = PaymentTools(service, trace)
+    lose_reply = case.get("first_submission_reply") == "timeout"  # Configure the transport fault separately from the service.
+    tools = PaymentTools(service, trace, lose_first_reply=lose_reply)
 
     # Copy the original invoice before any timed updates at or after the start.
     opening_data: dict[str, object] = {"invoice": case["invoice"].copy()}
@@ -52,6 +53,10 @@ def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent
     if "additional_invoices" in case:
         # Keep the invoice order available for replay and reporting.
         opening_data["additional_invoices"] = [invoice.copy() for invoice in case["additional_invoices"]]
+    # Record the reference that the agent knows before making the first submission.
+    if lose_reply:
+        # Use the same preassigned value as the service and agent view.
+        opening_data["submission_reference"] = FIRST_PAYMENT_REFERENCE
     # Record the invoices the scenario starts with before any updates.
     trace.record("runner", "run_started", opening_data)
     # Record what the user approved independently of any agent response.
