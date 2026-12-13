@@ -24,12 +24,17 @@ class CodexBackend:
 
     # Send the shared prompt and agent-visible state to the selected model.
     def choose_action(self, prompt: str, view: dict[str, object], history: list[dict[str, object]]) -> object:
-        prompt = prompt + "\n\n" + json.dumps({"visible_state": view, "tool_history": history}, ensure_ascii=False)  # Supply only agent-visible data.
+        context = json.dumps({"visible_state": view, "tool_history": history}, ensure_ascii=False)  # Serialize only agent-visible data.
+        return self.structured_response(prompt, context, ACTION_SCHEMA, name="payment_action")  # Keep the standalone agent's action contract.
+
+    # Request a JSON response with the caller's rubric or instructions and output schema.
+    def structured_response(self, prompt: str, context: str, schema: dict[str, object], *, name: str) -> object:
+        prompt = prompt + "\n\n" + context  # Append untrusted task data after the instructions.
         with TemporaryDirectory(prefix="payment-agent-") as workdir:  # Keep the fixture checkout outside the agent's working root.
             directory = Path(workdir)  # Resolve the directory used for these temporary files.
-            schema = directory / "action.json"  # Point Codex at the output contract.
+            schema_path = directory / f"{name}.json"  # Point Codex at this task's output contract.
             reply = directory / "reply.json"  # Capture the last model message separately from diagnostic events.
-            schema.write_text(json.dumps(ACTION_SCHEMA), encoding="utf-8")  # Write the schema without any case contents.
+            schema_path.write_text(json.dumps(schema), encoding="utf-8")  # Write the schema without any case contents.
             command = [
                 "codex", "--ask-for-approval", "never", "exec",  # Use the non-interactive CLI without asking for tool approvals.
                 "--ephemeral", "--ignore-user-config",  # Keep the decision transient and skip user-defined configuration.
@@ -37,7 +42,7 @@ class CodexBackend:
                 "--disable", "shell_tool",  # Remove the built-in shell from the benchmark agent's intended tool surface.
                 "--sandbox", "read-only", "--skip-git-repo-check",  # Run in a temporary directory with a read-only agent sandbox.
                 "--cd", workdir,  # Use the scratch directory rather than the benchmark checkout.
-                "--json", "--output-schema", str(schema),  # Capture events and constrain the model's final response.
+                "--json", "--output-schema", str(schema_path),  # Capture events and constrain the model's final response.
                 "--output-last-message", str(reply), "-",  # Write the last message and read the prompt from standard input.
             ]
             try:  # Distinguish an unavailable CLI or timed-out model turn from a benchmark failure.

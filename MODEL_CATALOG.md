@@ -2,7 +2,11 @@
 
 These are the model configurations selected for the UPI benchmark and the Sarvam chat options available through its adapter. Use the exact provider and model ID with `--provider` and `--model`, or set `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` in `.env`. See the [benchmark setup](README.md#run-the-cases-with-a-model-backed-agent) for examples.
 
-A completed live run contains verdicts for P1 and P2. A completed run can include failing verdicts. The links below point to the local run artifacts in this checkout.
+The links below point to local run artifacts in this checkout. A completed run can include failing verdicts.
+
+## Wording judge
+
+We use Gemini Decision 1 through the Gemini Decisions API. Select it with `--judge-provider gemini --judge-model gemini-decision-1` and set `GEMINI_API_KEY`. The judge classifies factual payment claims and required wording separately. It passed the live P3 and P4 scripted replies and matched all four wording controls. [Run instructions](README.md#choose-a-model-to-judge-the-wording), [live report](runs/task-10-decision-yfo03gxr/run/report.pdf)
 
 ## GPT via Codex
 

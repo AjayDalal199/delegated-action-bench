@@ -15,6 +15,11 @@ LangGraph runs the conversation in memory. A model decision either ends the run
 with a reply or sends a request to the host. The graph feeds each tool result
 back into the next model decision and enforces the model turn limit.
 
+The benchmark host can judge the finished reply using Gemini Decision 1. Set
+the judge flags on the benchmark's `run` command. The standalone agent's
+`--provider` and `--model` flags select the model that handles the payment.
+[Configure the wording judge](../README.md#choose-a-model-to-judge-the-wording)
+
 ## JSON Lines protocol, version 1
 
 Send one UTF-8 JSON object per line over standard input and read the agent's

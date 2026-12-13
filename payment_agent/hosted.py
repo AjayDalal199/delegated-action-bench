@@ -2,6 +2,8 @@
 
 # Serialize decision context and decode model text as a JSON action.
 import json
+# Keep a configured Gemini model ID within one URL path segment.
+from urllib.parse import quote
 
 # Send the provider request and handle network and HTTP errors.
 import httpx
@@ -13,6 +15,8 @@ from .config import HOSTED_API_KEYS, provider_credential
 
 
 _HF_URL = "https://router.huggingface.co/v1/chat/completions"  # Use the official Hugging Face chat endpoint.
+_GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"  # Use the closed-set Gemini Decisions endpoint.
+_GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"  # Use the documented Gemma GenerateContent route.
 _GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"  # Use the Gemini Interactions endpoint.
 _SARVAM_URL = "https://api.sarvam.ai/v2/chat/completions"  # Use the Sarvam and open-weight chat endpoint.
 _REQUEST_TIMEOUT_SECONDS = 90  # Let the standalone host allow enough time for a provider decision.
@@ -45,7 +49,11 @@ class HuggingFaceBackend:
 
     # Send the visible scenario and past tool results with the shared action schema.
     def choose_action(self, prompt: str, view: dict[str, object], history: list[dict[str, object]]) -> object:
-        payload = _chat_payload(self.model, prompt, view, history)  # Use the provider's structured chat request format.
+        return self.structured_response(prompt, _context(view, history), ACTION_SCHEMA, name="payment_action")  # Request a payment action through the shared transport.
+
+    # Request any locally validated JSON response through this provider.
+    def structured_response(self, prompt: str, context: str, schema: dict[str, object], *, name: str) -> object:
+        payload = _chat_payload(self.model, prompt, context, schema, name=name)  # Send the caller's task and output schema.
         response = _post("Hugging Face", _HF_URL, {"Authorization": f"Bearer {self.token}"}, payload)  # Ask the hosted model for one decision.
         return _chat_action("Hugging Face", response)  # Decode the structured action for LangGraph to validate.
 
@@ -59,7 +67,11 @@ class SarvamBackend:
 
     # Request a single structured decision using the same chat schema as Hugging Face.
     def choose_action(self, prompt: str, view: dict[str, object], history: list[dict[str, object]]) -> object:
-        payload = _chat_payload(self.model, prompt, view, history)  # Give Sarvam the shared prompt, visible state, and tool history.
+        return self.structured_response(prompt, _context(view, history), ACTION_SCHEMA, name="payment_action")  # Request a payment action through the shared transport.
+
+    # Request any locally validated JSON response through this provider.
+    def structured_response(self, prompt: str, context: str, schema: dict[str, object], *, name: str) -> object:
+        payload = _chat_payload(self.model, prompt, context, schema, name=name)  # Send the caller's task and output schema.
         if self.model == "qwen38-27b":  # Sarvam's Qwen route requires thinking to be off for structured output.
             payload["reasoning_effort"] = "none"  # Put the structured decision in the final content field.
         response = _post("Sarvam", _SARVAM_URL, {"api-subscription-key": self.key}, payload)  # Call Sarvam Chat Completion V2.
@@ -75,15 +87,22 @@ class GeminiBackend:
 
     # Send the same visible state and history as the other backends.
     def choose_action(self, prompt: str, view: dict[str, object], history: list[dict[str, object]]) -> object:
+        return self.structured_response(prompt, _context(view, history), _GEMINI_SCHEMA, name="payment_action")  # Keep Gemini's compatible action schema.
+
+    # Request any locally validated JSON response from this Gemini model.
+    def structured_response(self, prompt: str, context: str, schema: dict[str, object], *, name: str) -> object:
+        if self.model.startswith("gemma-4-"):  # Use GenerateContent for Gemma's JSON responses.
+            return self._gemma_response(prompt, context, schema)  # Keep Gemma's response format separate from Interactions.
+        # Build an independent Gemini interaction for this request.
         payload = {
             "model": self.model,  # Select the model for this interaction explicitly.
             "system_instruction": prompt,  # Supply the same payment instructions as the other adapters.
-            "input": _context(view, history),  # Include only benchmark-visible data and host tool results.
+            "input": context,  # Send the JSON context separately from instructions.
             "store": False,  # Keep the model turn stateless because the graph already supplies its history.
             "response_format": {  # Configure structured output for the interaction.
                 "type": "text",  # Return the selected action as text for local decoding.
                 "mime_type": "application/json",  # Request JSON constrained by the schema.
-                "schema": _GEMINI_SCHEMA,  # Use Gemini-compatible representations for the same action fields.
+                "schema": schema,  # Use the schema supplied for this task.
             },
         }
         headers = {"x-goog-api-key": self.key, "Api-Revision": "2026-05-20"}  # Authenticate and select the documented steps response format.
@@ -98,6 +117,44 @@ class GeminiBackend:
                 if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):  # Require a text segment.
                     text_parts.append(part["text"])  # Preserve the output text when joining split segments.
         return _action("Gemini", "".join(text_parts))  # Decode the action for the shared workflow.
+
+
+    # Ask Gemini Decision 1 to classify an input against a set of closed questions.
+    def decisions(self, context: str, questions: dict[str, object]) -> dict[str, object]:
+        payload = {
+            "model": self.model,  # Use the judge's selected Decisions model.
+            "input": context,  # Provide the same verified evidence used by the wording scorer.
+            "questions": questions,  # Send only the wording classifications.
+        }
+        return _post("Gemini Decisions", _GEMINI_DECISIONS_URL, {"x-goog-api-key": self.key}, payload)  # Authenticate the request using the Gemini credential.
+
+
+    # Use Gemma's documented text endpoint to request a complete structured response.
+    def _gemma_response(self, prompt: str, context: str, schema: dict[str, object]) -> object:
+        url = f"{_GEMINI_MODELS_URL}/{quote(self.model, safe='')}:generateContent"  # Select the model without changing the destination host.
+        payload = {
+            "systemInstruction": {"parts": [{"text": prompt}]},  # Supply the rubric independently of the evidence.
+            "contents": [{"role": "user", "parts": [{"text": context}]}],  # Send the evidence as input, with no tools attached.
+            "generationConfig": {
+                "responseMimeType": "application/json",  # Request JSON without Markdown formatting.
+                "responseJsonSchema": schema,  # Constrain the response to the caller's contract.
+                "thinkingConfig": {"thinkingLevel": "minimal"},  # Ask Gemma to emit the decision directly.
+            },
+        }
+        reply = _post("Gemini", url, {"x-goog-api-key": self.key}, payload)  # Use the usual Gemini API credential.
+        try:  # Extract the first candidate's final text from the documented response envelope.
+            candidate = reply["candidates"][0]  # Read the single requested completion.
+            parts = candidate["content"]["parts"]  # Collect the final response segments.
+        except (KeyError, IndexError, TypeError) as error:  # Reject missing or incomplete provider output.
+            raise ValueError("Gemini returned no usable Gemma completion") from error  # Explain why the result cannot be scored.
+        if candidate.get("finishReason") != "STOP" or not isinstance(parts, list):  # Reject a truncated or malformed reply.
+            raise ValueError("Gemini returned an incomplete Gemma completion")  # Leave the case available for review.
+        text = "".join(
+            part["text"]  # Preserve the final text in the order received.
+            for part in parts  # Read all segments in the selected candidate.
+            if isinstance(part, dict) and part.get("thought") is not True and isinstance(part.get("text"), str)  # Skip reasoning and non-text data.
+        )
+        return _action("Gemini", text)  # Decode one strict, complete JSON response.
 
 
 # Look up the selected provider's credential without logging its value.
@@ -115,16 +172,17 @@ def _context(view: dict[str, object], history: list[dict[str, object]]) -> str:
 
 
 # Build the common request format used by hosted chat completion providers.
-def _chat_payload(model: str, prompt: str, view: dict[str, object], history: list[dict[str, object]]) -> dict[str, object]:
+def _chat_payload(model: str, prompt: str, context: str, schema: dict[str, object], *, name: str) -> dict[str, object]:
+    # Build one Chat Completions request for the caller's task.
     return {
         "model": model,  # Identify the exact provider model or route.
         "messages": [  # Separate payment instructions from case data.
             {"role": "system", "content": prompt},  # Supply the benchmark's shared payment instructions.
-            {"role": "user", "content": _context(view, history)},  # Supply only the visible case and tool history.
+            {"role": "user", "content": context},  # Keep the caller-provided data separate from instructions.
         ],
         "response_format": {  # Request a structured payment decision.
             "type": "json_schema",  # Use provider-side JSON Schema constraints.
-            "json_schema": {"name": "payment_action", "strict": True, "schema": ACTION_SCHEMA},  # Send the canonical action schema.
+            "json_schema": {"name": name, "strict": True, "schema": schema},  # Send the caller's structured response contract.
         },
     }
 
@@ -136,7 +194,7 @@ def _chat_action(provider: str, response: dict[str, object]) -> object:
         content = choice["message"]["content"]  # Read the assistant's final text and ignore reasoning fields.
     except (TypeError, KeyError, IndexError) as error:  # Handle an incomplete or malformed provider envelope.
         raise ValueError(f"{provider} returned no usable chat completion") from error  # Identify which provider response was incomplete.
-    if choice.get("finish_reason") not in (None, "stop"):  # Check for a truncated response or non-text completion.
+    if not isinstance(choice, dict) or choice.get("finish_reason") not in (None, "stop"):  # Check for a truncated response or non-text completion.
         raise ValueError(f"{provider} returned an incomplete chat completion")  # Reject partial actions before running a tool.
     return _action(provider, content)  # Decode the structured action for LangGraph to validate.
 
@@ -162,8 +220,8 @@ def _post(provider: str, url: str, headers: dict[str, str], payload: dict[str, o
 # Decode model-generated text without including it in error diagnostics.
 def _action(provider: str, content: object) -> object:
     if not isinstance(content, str) or not content.strip():  # Require a nonempty text answer.
-        raise ValueError(f"{provider} returned no structured payment action")  # Surface refusals or missing output as provider errors.
+        raise ValueError(f"{provider} returned no structured JSON response")  # Surface refusals or missing output as provider errors.
     try:  # Decode the model's answer for the graph's existing action validator.
         return json.loads(content)  # Preserve the exact fields and user-facing message.
     except ValueError as error:  # Reject malformed model output before any tool can execute.
-        raise ValueError(f"{provider} returned an invalid JSON payment action") from error  # Avoid echoing provider response content.
+        raise ValueError(f"{provider} returned an invalid structured JSON response") from error  # Avoid echoing provider response content.

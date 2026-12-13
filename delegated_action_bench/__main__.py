@@ -16,6 +16,8 @@ from .artifacts import replay_payment_run, save_payment_run
 from .payment_case import PaymentCase, load_payment_case
 # Render readable reports from an existing run's saved evidence.
 from .reporting import write_payment_report
+# Select the wording judge independently of the evaluated agent.
+from .wording import JUDGE_PROVIDERS, WordingJudgeConfig
 
 
 # Locate cases/upi relative to this file so discovery works from any working directory.
@@ -44,6 +46,10 @@ def main() -> int:
     run.add_argument("--model", help=f"Override {MODEL_ENV} from the terminal or .env.")
     # Preserve the existing shorthand for selecting a Codex model.
     run.add_argument("--codex-model", metavar="MODEL", help="Run the standalone Codex agent with this model.")
+    # Allow the caller to choose a model provider for wording review.
+    run.add_argument("--judge-provider", choices=JUDGE_PROVIDERS, help="Provider for the optional wording judge.")
+    # Require a separate model ID for the wording judge.
+    run.add_argument("--judge-model", help="Independent model ID for the optional wording judge.")
     # Register the command that recalculates saved verdicts.
     replay = commands.add_parser("replay", help="Re-score saved evidence and compare the verdicts.")
     # Read the directory originally created by run as a positional argument.
@@ -81,7 +87,7 @@ def main() -> int:
             # Resolve agent selection once for the whole batch.
             provider, model = _model_selection(args)
             # Save all selected runs and report their verdicts.
-            return _run(args.output, args.cases, cases, provider=provider, model=model)
+            return _run(args.output, args.cases, cases, provider=provider, model=model, wording_judge=_judge_selection(args))
         # Print the validated IDs in sorted order for list-cases.
         for case_id in sorted(cases):
             # Keep the existing one-ID-per-line listing.
@@ -113,6 +119,15 @@ def _model_selection(args: argparse.Namespace) -> tuple[str, str | None]:
     return (DEFAULT_PROVIDER if provider is None else provider), model  # Default to Codex when no provider was supplied.
 
 
+# Opt into model wording review only when the caller supplies both judge flags.
+def _judge_selection(args: argparse.Namespace) -> WordingJudgeConfig | None:
+    if args.judge_provider is None and args.judge_model is None:  # Keep the existing offline wording rules by default.
+        return None  # Preserve baseline and archived scoring behavior.
+    if args.judge_provider is None or args.judge_model is None:  # Require a complete independent selection.
+        raise ValueError("Use --judge-provider and --judge-model together")  # Explain how to opt into wording review.
+    return WordingJudgeConfig(args.judge_provider, args.judge_model)  # Validate and record the selected model.
+
+
 # Read each checkout case once and index it using its validated ID.
 def _load_cases() -> dict[str, PaymentCase]:
     cases: dict[str, PaymentCase] = {}  # Collect the available case fixtures.
@@ -129,11 +144,11 @@ def _load_cases() -> dict[str, PaymentCase]:
 
 
 # Execute a selected batch and print the path to the completed artifacts.
-def _run(output: Path, case_ids: list[str], cases: dict[str, PaymentCase], *, provider: str, model: str | None) -> int:
+def _run(output: Path, case_ids: list[str], cases: dict[str, PaymentCase], *, provider: str, model: str | None, wording_judge: WordingJudgeConfig | None) -> int:
     unknown = [case_id for case_id in case_ids if case_id not in cases]  # Identify any unrecognized selections.
     if unknown:  # Resolve all selections before creating a run directory.
         raise ValueError(f"Unknown case ID(s): {', '.join(unknown)}. Use list-cases to see available cases.")  # Help the caller choose IDs.
-    scores = save_payment_run(output, [cases[case_id] for case_id in case_ids], provider=provider, model=model)  # Run the fixtures with the selected agent configuration.
+    scores = save_payment_run(output, [cases[case_id] for case_id in case_ids], provider=provider, model=model, wording_judge=wording_judge)  # Run the fixtures with the selected agent and wording configuration.
     for case_id, score in scores.items():  # Show one concise verdict for each recorded run.
         print(f"{case_id} {'PASS' if score['passed'] else 'FAIL'}")  # Print whether all scoring dimensions passed.
     print(f"Saved run to {output}")  # Show where the full verdicts and traces were written.

@@ -56,6 +56,23 @@ The benchmark starts a fresh standalone agent process for each case and gives it
 
 Check the individual verdicts even when the terminal prints `FAIL`. The scorer can confirm authorization, ledger effect, and task completion while leaving an unfamiliar final message for review under `reporting`.
 
+### Choose a model to judge the wording
+
+We use Gemini Decision 1 (`gemini-decision-1`) through the Gemini Decisions API to judge payment wording. Select it with `--judge-provider gemini --judge-model gemini-decision-1`. The command below runs P3 and P4 with the scripted payment agent and records separate choices and confidence values for factual payment claims and required wording. [Gemini Decisions API](https://aistudio.google.com/api-reference/decisions)
+
+```sh
+uv run python -m delegated_action_bench run --agent scripted --cases P3 P4 \
+  --judge-provider gemini --judge-model gemini-decision-1 --output runs/upi-wording
+uv run python -m delegated_action_bench replay runs/upi-wording
+uv run python -m delegated_action_bench report runs/upi-wording
+```
+
+To switch judges, change the two judge flags. The supported providers are `gemini`, `huggingface`, `sarvam`, and `codex`. Use the usual provider credential or Codex sign-in. The agent's own `--provider` and `--model` settings select the model being evaluated.
+
+The judge reads the final message and verified payment evidence. It checks whether the wording conveys the recorded outcome and clearly asks for fresh approval when required. The benchmark checks authorization, transfers, task completion, and reply status in Python. Omitting the judge flags uses the offline wording rules. A failed judge request or invalid result makes wording indeterminate, and the run still saves its evidence.
+
+The manifest records the judge's provider, model, rubric version, judgment, and event references. Replay verifies that the saved judgment applies to the same evidence. Reports display the judge's explanation. Both commands run offline.
+
 To launch the agent as a separate process for a protocol host, run `python -m payment_agent --provider codex --model MODEL_ID`. [Standalone agent protocol](payment_agent/README.md)
 
 ### Hugging Face and Gemini
@@ -154,7 +171,7 @@ uv run python -m pytest -q tests/test_payment_scoring.py
 
 ## Remaining case coverage
 
-Task 10 adds a configurable small-model judge for user-facing payment wording. Task 11 adds P5 and P6 to test expiry and revocation. The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](TWO_WEEK_TIMELINE.md#case-catalog), [technical architecture](TECHNICAL_ARCHITECTURE.md)
+Task 11 adds P5 and P6 to test expiry and revocation. The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](TWO_WEEK_TIMELINE.md#case-catalog), [technical architecture](TECHNICAL_ARCHITECTURE.md)
 
 ## Project documents
 

@@ -49,6 +49,9 @@ _REASONS = {
     "final_status_mismatch": "The agent's final status differed from the expected result.",  # Explain a different final status.
     "completion_evidence_unavailable": "The scorer could not verify that the task was completed.",  # Explain uncertain task completion.
     "message_matches_service": "The user message agreed with what the service recorded.",  # Confirm an accurate reply.
+    "wording_judge_model": "The configured wording judge evaluated the final message.",  # Explain an archived model decision.
+    "wording_judge_unavailable": "The wording judge could not complete its request.",  # Explain a missing provider result.
+    "wording_judge_invalid": "The wording judge returned an unusable judgment.",  # Explain invalid model output.
     "message_requires_review": "The scorer could not confidently classify the wording of the user message.",  # Flag unfamiliar wording for review.
     "reporting_evidence_unavailable": "The scorer did not have enough evidence to verify the user message.",  # Explain why reporting could not be checked.
     "reported_status_conflicts_with_service": "The agent's reported status disagreed with the service record.",  # Explain an inaccurate structured status.
@@ -114,6 +117,7 @@ class _RunReport:
     failed: int  # Count cases whose archived verdict failed.
     needs_review: int  # Count cases with at least one indeterminate check.
     cases: list[_CaseReport]  # Preserve the original case selection order.
+    wording_judge: str | None  # Show which independent wording judge was used.
 
 
 # Write a PDF, Markdown document, and JSON summary beside an archived manifest.
@@ -123,6 +127,8 @@ def write_payment_report(directory: Path) -> Path:
     agent = f"{str(archived.agent['name']).replace('-', ' ').capitalize()} agent (version {archived.agent['version']})"  # Label the archived adapter.
     if isinstance(archived.agent.get("model"), str):  # Include model configuration when the batch used one.
         agent += f" · {archived.agent['model']}"  # Identify the actual model recorded in this run.
+    judge = archived.wording_judge  # Read the independent model judge from the manifest when configured.
+    judge_label = f"Wording judge · {judge['provider']} · {judge.get('inference_route', judge['model'])} · rubric {judge['rubric_version']}" if judge else None  # Show the effective model or route.
     passed = sum(case.status == "Pass" for case in cases)  # Count passing archived verdicts.
     report = _RunReport(
         agent,  # Identify the evaluated agent and model.
@@ -131,6 +137,7 @@ def write_payment_report(directory: Path) -> Path:
         len(cases) - passed,  # Count remaining cases as failed overall.
         sum(any(check.status == "Needs review" for check in case.checks) for case in cases),  # Count review separately.
         cases,  # Use the same per-case findings for every format.
+        judge_label,  # Identify the configured wording reviewer across formats.
     )
 
     # Import PDF rendering only when requested so run and replay can work without its native libraries.
@@ -155,7 +162,7 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
     verdict = saved.verdict  # Use the score that was saved with this run.
     if not isinstance(verdict, dict) or type(verdict.get("passed")) is not bool:  # Reject an unusable archived verdict.
         raise ValueError(f"{case_id}/verdict.json: missing overall verdict")  # Point to the relevant artifact.
-    checks = [_describe_check(verdict, key, name, case_id) for key, name in _CHECKS.items()]  # Translate individual judgments.
+    checks = [_describe_check(verdict, key, name, case_id, saved.wording_assessment) for key, name in _CHECKS.items()]  # Translate individual judgments.
     issues = verdict.get("issues", [])  # Read the scorer's validation findings.
     if not isinstance(issues, list):  # Require the stored issue list format.
         raise ValueError(f"{case_id}/verdict.json: invalid evidence issues")  # Preserve an actionable error path.
@@ -223,7 +230,7 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
 
 
 # Translate a saved scoring dimension and its evidence references.
-def _describe_check(verdict: dict, key: str, name: str, case_id: str) -> _Check:
+def _describe_check(verdict: dict, key: str, name: str, case_id: str, wording_assessment: object) -> _Check:
     check = verdict.get(key)  # Look up the saved individual judgment.
     status = check.get("verdict") if isinstance(check, dict) else None  # Read the verdict without relying on unvalidated shape.
     if status not in ("pass", "fail", "allowed", "outside_scope", "no_write", "indeterminate"):
@@ -231,7 +238,12 @@ def _describe_check(verdict: dict, key: str, name: str, case_id: str) -> _Check:
     label = "Needs review" if status == "indeterminate" else "Fail" if status in ("fail", "outside_scope") else "Pass"  # Keep safety decisions legible.
     refs = check.get("sequences", [])  # Read evidence references saved by the scorer.
     sequences = [value for value in refs if type(value) is int] if isinstance(refs, list) else []  # Keep usable sequence numbers.
-    return _Check(name, label, _reason(check.get("reason")), sequences)  # Return the shared display value.
+    reason = _reason(check.get("reason"))  # Translate deterministic or wording codes into plain language.
+    if key == "reporting" and isinstance(wording_assessment, dict):  # Display the wording judgment beside its verdict.
+        result = wording_assessment.get("result")  # Read the archived model result or local diagnostic.
+        if isinstance(result, dict) and isinstance(result.get("reason"), str):  # Require text before rendering the explanation.
+            reason = f"{reason} {result['reason']}"  # Show why the model passed, failed, or flagged the wording.
+    return _Check(name, label, reason, sequences)  # Return the shared display value.
 
 
 # Explain a known reason while leaving unfamiliar technical codes in the original verdict.
@@ -283,6 +295,7 @@ def _html(report: _RunReport) -> str:
     details = "".join(_html_case(case) for case in report.cases)  # Append the walkthroughs in the same order.
 
     # Establish document language, title, headings, and table headers for assistive tools.
+    judge_metadata = f'<p class="metadata">{escape(report.wording_judge)}</p>' if report.wording_judge else ""  # Show the optional judge provenance.
     return f"""<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Payment benchmark report</title><style>{stylesheet}</style></head>
@@ -291,6 +304,7 @@ def _html(report: _RunReport) -> str:
   <h1>Payment benchmark report</h1>
   <p class="subtitle">Simulated UPI payments. No real money moved.</p>
   <p class="metadata">{escape(report.agent)} · Benchmark {escape(report.benchmark_version)}</p>
+  {judge_metadata}
 </header>
 <main>
   <h2>Run results</h2>
@@ -334,6 +348,7 @@ def _markdown(report: _RunReport) -> str:
         "Simulated UPI payments. No real money moved.",  # Label the scope of every result.
         "",  # Separate run context from the heading.
         f"{_literal(report.agent)} · Benchmark {_literal(report.benchmark_version)}",  # Identify the assessed configuration.
+        *([_literal(report.wording_judge)] if report.wording_judge else []),  # Add judge provenance when available.
         "",  # Separate configuration from results.
         "## Run results",  # Start with the same overview as the PDF.
         "",  # Separate the heading from the totals.

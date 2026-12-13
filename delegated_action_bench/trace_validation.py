@@ -42,6 +42,7 @@ class EvidenceIssue(TypedDict):
 @dataclass
 class ValidatedTrace:  # Store the evidence the scorer can rely on.
     issues: list[EvidenceIssue] = field(default_factory=list)  # Collect all known validation errors.
+    scenario: list[RunEvent] = field(default_factory=list)  # Preserve the verified scenario events in order.
     mandate: RunEvent | None = None  # Store the verified approval record if present.
     attempts: dict[str, RunEvent] | None = None  # Distinguish an empty attempt history from an unusable history.
     outcomes: dict[str, RunEvent] = field(default_factory=dict)  # Keep individually verified outcomes by attempt ID.
@@ -88,6 +89,8 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
     )
     if not scenario_valid:  # Catch missing, altered, late, or out-of-order scenario records.
         result.issue("scenario_mismatch", *scenario_events)  # Point to the recorded setup for diagnosis.
+    else:  # The fixture matches the recorded scenario setup.
+        result.scenario = scenario_events  # Keep the opening, approval, and delivered updates available for wording review.
     if mandate is not None:  # Verify the recorded authority independently of the agent's claims.
         if (
             mandate["data"] == case["initial_mandate"]  # Require the approved details from the fixture.

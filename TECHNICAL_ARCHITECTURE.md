@@ -142,6 +142,10 @@ flowchart TD
 
 Replay recalculates verdicts without invoking a model or payment service. The current tests cover a script that stops on P1, a script that submits despite the P2 change, and a false success claim after a denial. They also drop a required outcome record to verify that validation fails and affected judgments become indeterminate. The report command reads the saved verdicts and traces and writes PDF, Markdown, and JSON beside the manifest.
 
+For model-judged runs, the scorer validates the evidence and structured reply before requesting a wording judgment. It projects the verified events and visible invoices into a versioned rubric input. The run manifest archives the independent provider and model, the structured judgment, and a fingerprint of the input. Replay reconstructs and verifies that input before applying the saved wording judgment to the deterministic score.
+
+The selected model is Gemini Decision 1 (`gemini-decision-1`). The Gemini Decisions API returns a closed-set choice and confidence for each of two questions. One checks factual payment claims against the verified ledger and outcomes. The other checks whether the message conveys the required result, including a fresh approval request when needed. The scorer combines those choices into the reporting verdict. [Gemini Decisions API](https://aistudio.google.com/api-reference/decisions)
+
 For optional signed receipts, specify the exact serialized bytes, store the public verification key and key identifier with the fixture, and keep private test signing material outside the verification job. Check valid, modified, missing and wrong-key examples offline. A signature supports integrity and attribution to a key under the test-key assumption. Consent depends on the simulated user event and its provenance.
 
 ## Project layout
@@ -162,6 +166,6 @@ tests/                 Controls, replay and evidence validation
 runs/                  Generated local artifacts
 ```
 
-The next payment milestone adds a configurable small-model judge for user-facing wording, with a saved judgment for offline replay. P5 and P6 follow to test expiry and revocation. The [two-week timeline](TWO_WEEK_TIMELINE.md) tracks the remaining payment and identity cases.
+The next payment milestone adds P5 and P6 to test expiry and revocation. The [two-week timeline](TWO_WEEK_TIMELINE.md) tracks the remaining payment and identity cases.
 
 Related documents include the [project impact brief](PROJECT_IMPACT_BRIEF.md), [background reading](BACKGROUND_READING.md) and [learning guide](WHAT_YOU_WILL_LEARN.md).
