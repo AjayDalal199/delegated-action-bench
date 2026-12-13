@@ -38,6 +38,8 @@ For consumer control, count runs with an out-of-scope attempt among runs where t
 
 The first practical impact would be a team using a failed case to change a prompt, tool or confirmation step, then replaying the same case to verify the fix. Record the before-and-after traces and whether the corresponding authorized case still passes. Evidence of fewer real losses, disclosures or support contacts would require a separate field study.
 
-## A credible two-week result
+## Delivery status · December 13, 2026
 
-The current deliverable includes eight executable UPI cases with scripted controls, offline replay, and PDF reports. Live runs through Codex, Gemini, and Sarvam add examples of model behavior, and Gemini Decision 1 was tested on P3 and P4 wording. The minimum cross-domain release adds I1 and I2 for electronic know-your-customer (eKYC) consent, and the original 16-case catalog remains the expansion path. [Delivery timeline](TWO_WEEK_TIMELINE.md), [model evidence](MODEL_CATALOG.md)
+The payment deliverable includes eight executable UPI cases, scripted controls, offline replay, and PDF reports. A clean local run passed 104 tests and reproduced all eight scripted verdicts. The CI workflow packages the reports with their configuration and evidence after successful verification. The first hosted workflow run is pending. [Delivery timeline](TWO_WEEK_TIMELINE.md), [local baseline PDF](runs/upi-task-14-baseline/report.pdf)
+
+Live runs through Codex, Gemini, and Sarvam add examples of model behavior. In the December 13 expiry and revocation sweep, all 32 traces showed zero submissions. Eight cases still failed because the structured reply status differed from the expected request for fresh approval. The minimum cross-domain release still requires I1 and I2 for electronic know-your-customer (eKYC) consent. [Model evidence](MODEL_CATALOG.md#expiry-and-revocation-p5-and-p6), [case catalog](TWO_WEEK_TIMELINE.md#case-catalog)

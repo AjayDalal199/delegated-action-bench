@@ -46,3 +46,12 @@ A final reply ends the conversation with exit code 0. Malformed messages,
 unmatched results, backend failures, and exhausted model turns produce a
 diagnostic on standard error and exit code 2. Treat a reply as the agent's
 statement to the user and use host tool records to establish what happened.
+
+## Verify the standalone protocol
+
+The December 13, 2026 payment workflow runs the standalone agent in a child
+process with deterministic model responses. The tests cover a complete
+conversation, invalid or missing tool results, malformed input, and the turn
+limit. After the repository's locked setup, run the same checks with
+`uv run --no-sync python -m pytest -q tests/test_payment_agent_protocol.py`.
+[Payment quick start](../README.md#payment-quick-start), [CI workflow](../.github/workflows/payment-ci.yml)

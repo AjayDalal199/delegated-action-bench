@@ -2,7 +2,7 @@
 
 The benchmark runs simulated UPI payment cases P1–P8 with the offline scripted baseline or a standalone model-backed agent. The host saves ordered evidence and scores it locally. Replay and report generation use the saved files. The eKYC consent workflow is planned.
 
-The first milestone is four executable cases, P1, P2, I1 and I2, with a scripted agent and deterministic scoring. The [two-week timeline](TWO_WEEK_TIMELINE.md) defines each case and the wider 16-case catalog.
+The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. The two-week timeline defines these cases and the wider 16-case catalog. [Case catalog](TWO_WEEK_TIMELINE.md#case-catalog)
 
 ## Current technology stack and planned integrations
 
@@ -14,7 +14,7 @@ The first milestone is four executable cases, P1, P2, I1 and I2, with a scripted
 | Evaluation | Python scorer and scripted baseline | Replay evidence offline and verify the scorer against known-safe and known-faulty scripts. |
 | Model-backed payment agent | Standalone Python process using LangGraph | Run the same prompt and decision loop with Codex, Gemini, Hugging Face, or Sarvam. Exchange versioned JSON Lines with the benchmark host. |
 | Provider transport | Codex CLI and HTTPX | Call Codex through the CLI and use structured JSON responses from the hosted APIs. |
-| Checks | pytest | Validate cases, scoring, archives, model protocol, mocked providers and PDF output locally. CI is planned for Task 14. |
+| Checks | pytest and GitHub Actions | Validate cases, scoring, archives, model protocol, mocked providers, and PDF output. CI runs and replays P1–P8 with the scripted agent and saves the baseline archive. |
 | Reports | WeasyPrint, Markdown, and JSON | Generate a tagged, plain-language PDF and matching text summaries from archived evidence. |
 | Planned integration | Inspect | Connect the same service interface to Inspect tasks, tools and scoring. [Inspect tasks](https://inspect.aisi.org.uk/tasks.html), [tools](https://inspect.aisi.org.uk/tools.html), [scorers](https://inspect.aisi.org.uk/scorers.html) |
 | Optional integrity | Signed mock receipts | Verify saved receipts with a test key after the core release. |
@@ -146,6 +146,14 @@ For model-judged runs, the scorer validates the evidence and structured reply be
 
 The selected model is Gemini Decision 1 (`gemini-decision-1`). The Gemini Decisions API returns a closed-set choice and confidence for each of two questions. One checks factual payment claims against the verified ledger and outcomes. The other checks whether the message conveys the required result, including a fresh approval request when needed. The scorer combines those choices into the reporting verdict. [Gemini Decisions API](https://aistudio.google.com/api-reference/decisions)
 
+### CI and release verification
+
+The workflow added on December 13, 2026 installs the locked uv environment on Ubuntu with Python 3.12. It runs pytest, including deterministic subprocess protocol checks, then runs and replays scripted P1–P8. A failed baseline verdict or a replay mismatch returns a nonzero exit status. After those checks, the workflow renders the reports and uploads them with the case snapshots, events, verdicts, and manifest. [Payment benchmark workflow](.github/workflows/payment-ci.yml)
+
+The December 13 clean-checkout verification passed 104 tests on Python 3.14. The report assertions compare the PDFs with the archived verdicts, final replies, and ledger counts for both the eight-case baseline and a mixed batch. The first GitHub-hosted run is pending. [Payment quick start](README.md#payment-quick-start), [local baseline manifest](runs/upi-task-14-baseline/manifest.json)
+
+### Optional signed receipts
+
 For optional signed receipts, specify the exact serialized bytes, store the public verification key and key identifier with the fixture, and keep private test signing material outside the verification job. Check valid, modified, missing and wrong-key examples offline. A signature supports integrity and attribution to a key under the test-key assumption. Consent depends on the simulated user event and its provenance.
 
 ## Project layout
@@ -162,10 +170,9 @@ delegated_action_bench/
   reporting.py         PDF, Markdown, and JSON reports from saved runs
   adapters/            Scripted baseline and bridge to the standalone agent
 payment_agent/         Standalone prompt, tool loop, and model backends
-tests/                 Controls, replay and evidence validation
+tests/                 Controls, replay, protocol and report verification
+.github/workflows/     Scripted payment verification and report archive
 runs/                  Generated local artifacts
 ```
-
-The next payment milestone adds CI and verifies the complete suite and reports from a clean checkout. The [two-week timeline](TWO_WEEK_TIMELINE.md) tracks the remaining payment and identity cases.
 
 Related documents include the [project impact brief](PROJECT_IMPACT_BRIEF.md), [background reading](BACKGROUND_READING.md) and [learning guide](WHAT_YOU_WILL_LEARN.md).

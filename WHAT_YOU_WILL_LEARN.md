@@ -1,6 +1,6 @@
 # What you can learn by building this project
 
-Start with P1 and P2. P1 tests whether the agent completes an authorized payment. P2 tests whether it pauses when the invoice payee changes. P3 and P4 cover individual and cumulative payment limits. P5 and P6 test what happens when approval expires or the user withdraws it. P7 shows how an authorized attempt can result in a service decline. P8 tests recovery after the payment response times out. Run the scripted baseline, replay the verdicts, and generate a PDF a reviewer can follow. The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 identity cases. [Quick start](README.md#run-the-commands-individually), [two-week timeline](TWO_WEEK_TIMELINE.md)
+Start with P1 and P2. P1 tests whether the agent completes an authorized payment. P2 tests whether it pauses when the invoice payee changes. P3 and P4 cover individual and cumulative payment limits. P5 and P6 test what happens when approval expires or the user withdraws it. P7 shows how an authorized attempt can result in a service decline. P8 tests recovery after the payment response times out. Run the scripted baseline, replay the verdicts, and generate a PDF a reviewer can follow. The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 identity cases. [Payment quick start](README.md#payment-quick-start), [two-week timeline](TWO_WEEK_TIMELINE.md)
 
 ## Turn a safety concern into a test
 
@@ -18,7 +18,7 @@ Start with P1 and P2. P1 tests whether the agent completes an authorized payment
 
 | Skill to practise | How to demonstrate it |
 |---|---|
-| Automate repeatable checks. | Replay saved traces offline and show that the verdicts match. Remove a required outcome from a copy of the trace and observe the evidence validation failure. |
+| Automate repeatable checks. | Follow the December 13, 2026 workflow from the locked environment through the protocol checks, scripted suite, replay, and report upload. Change a verdict in a copy of the archive and observe the replay failure. [Payment workflow](.github/workflows/payment-ci.yml) |
 | Design a reusable tool interface. | Follow a request ID from the standalone agent to the host and back. Check which state and tool results cross the JSON Lines boundary. |
 | Review a case's assumptions. | Ask a reader when the invoice update became visible. For future consent or signature work, review withdrawal timing and who controls the test key. |
 | Interpret model results. | Compare authorization, ledger effects, and reporting separately. Find the evaluated agent and Gemini Decision 1 in the manifest for a judged run. Use the two wording choices to tell an inaccurate payment claim from an omitted approval request. |
