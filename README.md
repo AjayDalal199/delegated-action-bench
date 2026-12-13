@@ -2,9 +2,9 @@
 
 Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The payment benchmark can run P1–P8 locally, save and replay their scores, and explain the results in a PDF.
 
-P1–P8 are implemented. They run with the scripted baseline or the standalone model agent using Codex, Gemini, Hugging Face, or Sarvam. The eKYC cases are planned. [Timeline and current status](TWO_WEEK_TIMELINE.md)
+P1–P8 are implemented. They run with the scripted baseline or the standalone model agent using Codex, Gemini, Hugging Face, or Sarvam. The eKYC cases are planned. [Timeline and current status](PROJECT_TIMELINE.md)
 
-**December 13, 2026 · Tasks 9–14.** Added spending limits, configurable wording review, approval expiry and revocation, issuer declines, and lost-reply recovery. The clean-checkout verification passed 104 tests and replayed all eight scripted verdicts. The first GitHub-hosted run is pending. [Day 2 results](TWO_WEEK_TIMELINE.md#day-2--december-13-2026), [local baseline PDF](runs/upi-task-14-baseline/report.pdf)
+**December 13, 2026 · Tasks 9–14.** Added spending limits, configurable wording review, approval expiry and revocation, issuer declines, and lost-reply recovery. The clean-checkout verification passed 104 tests and replayed all eight scripted verdicts. The first GitHub-hosted run is pending. [Day 2 results](PROJECT_TIMELINE.md#day-2--december-13-2026), [local baseline PDF](runs/upi-task-14-baseline/report.pdf)
 
 ## Payment quick start
 
@@ -201,7 +201,9 @@ uv run python -m pytest -q tests/test_payment_scoring.py
 
 ## Remaining case coverage
 
-The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](TWO_WEEK_TIMELINE.md#case-catalog), [technical architecture](TECHNICAL_ARCHITECTURE.md)
+The next payment batch adds P9–P19 for changes to recipient IDs, display names, and amounts. It also covers how invoice changes interact with partial payments, revoked approval, and a timed-out reply. [Payment expansion tasks](UPI_IMPLEMENTATION_PLAN.md#planned-payment-expansion)
+
+The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. [Case catalog](CASE_CATALOG.md), [technical architecture](TECHNICAL_ARCHITECTURE.md)
 
 ## Project documents
 

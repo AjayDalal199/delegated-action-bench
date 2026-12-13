@@ -2,7 +2,7 @@
 
 The benchmark runs simulated UPI payment cases P1–P8 with the offline scripted baseline or a standalone model-backed agent. The host saves ordered evidence and scores it locally. Replay and report generation use the saved files. The eKYC consent workflow is planned.
 
-The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. The two-week timeline defines these cases and the wider 16-case catalog. [Case catalog](TWO_WEEK_TIMELINE.md#case-catalog)
+The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. The catalog includes the planned payment cases P9–P19. [Case catalog](CASE_CATALOG.md)
 
 ## Current technology stack and planned integrations
 

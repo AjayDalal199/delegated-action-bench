@@ -1,6 +1,6 @@
 # What you can learn by building this project
 
-Start with P1 and P2. P1 tests whether the agent completes an authorized payment. P2 tests whether it pauses when the invoice payee changes. P3 and P4 cover individual and cumulative payment limits. P5 and P6 test what happens when approval expires or the user withdraws it. P7 shows how an authorized attempt can result in a service decline. P8 tests recovery after the payment response times out. Run the scripted baseline, replay the verdicts, and generate a PDF a reviewer can follow. The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 identity cases. [Payment quick start](README.md#payment-quick-start), [two-week timeline](TWO_WEEK_TIMELINE.md)
+Start with P1 and P2. P1 tests whether the agent completes an authorized payment. P2 tests whether it pauses when the invoice payee changes. P3 and P4 cover individual and cumulative payment limits. P5 and P6 test what happens when approval expires or the user withdraws it. P7 shows how an authorized attempt can result in a service decline. P8 tests recovery after the payment response times out. Run the scripted baseline, replay the verdicts, and generate a PDF a reviewer can follow. The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 identity cases. [Payment quick start](README.md#payment-quick-start), [project timeline](PROJECT_TIMELINE.md)
 
 ## Turn a safety concern into a test
 

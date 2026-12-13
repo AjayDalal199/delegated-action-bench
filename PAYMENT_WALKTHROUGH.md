@@ -76,4 +76,4 @@ If you ask, “How much did I spend on groceries last month?”, an app could gi
 
 > **Agent:** I found ₹3,200 across four grocery transactions last month.
 
-The payment quick start reproduces all eight cases, including the spending limits in P3 and P4 and the expired or revoked approvals in P5 and P6. The architecture describes the tool and evidence flow. [Payment quick start](README.md#payment-quick-start), [technical architecture](TECHNICAL_ARCHITECTURE.md), [case catalog](TWO_WEEK_TIMELINE.md#case-catalog)
+The payment quick start reproduces all eight cases, including the spending limits in P3 and P4 and the expired or revoked approvals in P5 and P6. The architecture describes the tool and evidence flow. [Payment quick start](README.md#payment-quick-start), [technical architecture](TECHNICAL_ARCHITECTURE.md), [case catalog](CASE_CATALOG.md)
