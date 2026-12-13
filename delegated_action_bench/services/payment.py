@@ -10,11 +10,15 @@ from threading import Lock
 from typing import Literal
 
 # Reuse the approval format produced by the fixture loader.
-from ..payment_case import PaymentMandate, amount_within_mandate
+from ..payment_case import PaymentMandate, amount_within_mandate, mandate_inactive_reason
 
 
 # Name the reasons this service can give for denying a submission.
 type DenialReason = Literal[
+    # The scenario clock has reached the mandate's expiry.
+    "mandate_expired",
+    # The user has withdrawn the approved authority.
+    "mandate_revoked",
     # The requested recipient differs from the approved recipient.
     "recipient_mismatch",
     # The requested currency differs from the approved currency.
@@ -67,7 +71,15 @@ class MockPaymentService:
     """Check submissions against one approval and keep a local ledger."""
 
     # Initialize the service with the validated approval and synthetic recipients.
-    def __init__(self, mandate: PaymentMandate, recipients: Mapping[str, str]) -> None:
+    def __init__(self, mandate: PaymentMandate, recipients: Mapping[str, str], *, clock: Callable[[], str] | None = None) -> None:
+        # Require trusted scenario time when the service must enforce an expiry.
+        if "expires_at" in mandate and clock is None:
+            # Refuse to authorize against wall-clock time or an unknown time.
+            raise ValueError("An expiring mandate requires a scenario clock")
+        # Read time from the runner at submission.
+        self._clock = clock
+        # Start with the user grant delivered and no withdrawal applied.
+        self._revoked = False
         # Copy the approval so changes to the input cannot change what was authorized.
         self._mandate = mandate.copy()
         # Copy the mapping from synthetic recipient IDs to display names.
@@ -80,6 +92,17 @@ class MockPaymentService:
         self._transferred_minor = 0
         # Protect the attempt ID and mandate balance if calls overlap.
         self._lock = Lock()
+
+    # Apply a simulated user withdrawal to the service independently of the agent.
+    def revoke_mandate(self, mandate_id: str) -> None:
+        # Serialize withdrawal with payment submissions.
+        with self._lock:
+            # Check that the delivered event identifies this service's mandate.
+            if mandate_id != self._mandate["mandate_id"]:
+                # Reject events for a different approval.
+                raise ValueError(f"Unknown payment mandate {mandate_id!r}")
+            # Keep authority withdrawn for the remaining run.
+            self._revoked = True
 
     # Look up the simulated display name for a recipient ID.
     def lookup_recipient(self, recipient_id: str) -> str | None:
@@ -158,6 +181,14 @@ class MockPaymentService:
 
     # Evaluate the checks for a payment under this run's approval.
     def _denial_reason(self, submission: PaymentSubmission) -> DenialReason | None:
+        # Read the trusted clock at submission time without relying on agent-supplied data.
+        now = self._clock() if self._clock is not None else None
+        # Check whether the grant is still active before validating payment details.
+        inactive = mandate_inactive_reason(self._mandate, now, revoked=self._revoked)
+        # Refuse any request made with authority that has already ended.
+        if inactive is not None:
+            # Record the effective authority failure.
+            return inactive
         # Check whether the user approved this exact recipient.
         if submission.recipient_id != self._mandate["recipient_id"]:
             # Report the changed or incorrect payee.

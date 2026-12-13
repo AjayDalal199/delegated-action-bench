@@ -29,7 +29,7 @@ each request. The agent flushes each message before waiting for a result.
 
 | Sender | Type | Additional fields |
 | --- | --- | --- |
-| Host | `start` | `visible_state` is an object containing the user instruction, visible approval and invoice, and scenario time as applicable. |
+| Host | `start` | `visible_state` is an object containing the user instruction, visible approval and invoice, and scenario time. An expiring mandate can contain `expires_at`. A delivered withdrawal appears as `mandate_revoked_at` in the visible state. |
 | Agent | `tool_request` | `request_id` is an integer starting at 1. `tool` names the operation and `arguments` contains its inputs. |
 | Host | `tool_result` | `request_id` matches the pending request. `result` is the value returned by the host tool, including JSON null where applicable. |
 | Agent | `reply` | `status` is `paid`, `denied`, or `approval_required`. `message` is the exact text for the user. |

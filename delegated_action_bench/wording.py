@@ -9,7 +9,7 @@ from hashlib import sha256
 # Encode the judge's input consistently for transport and replay.
 import json
 # Describe the model response and archive format.
-from typing import Literal, TypedDict, cast
+from typing import Literal, NotRequired, TypedDict, cast
 
 # Reuse the configured model transports without using the payment action loop.
 from payment_agent.backends import BACKENDS
@@ -81,6 +81,7 @@ _DECISIONS_QUESTIONS: dict[str, object] = {
 
 # Define the input derived from a validated trace.
 class WordingInput(TypedDict):
+    scenario_time: NotRequired[str]  # Supply the time used to interpret expiry or a delivered revocation.
     reply_status: str  # Carry the deterministic structured status check into the rubric.
     partial_payment: bool  # Indicate that some requested invoices remain outstanding.
     requested_invoices: list[dict[str, object]]  # Show invoice amounts and payees in requested order.

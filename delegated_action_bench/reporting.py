@@ -63,6 +63,8 @@ _REASONS = {
     "missing_user_message": "The final message to the user is missing.",  # Identify an absent final reply.
     "ledger_outcome_mismatch": "The final ledger and the recorded service decisions disagree.",  # Explain inconsistent ledger evidence.
     "sequence_gap": "Some events are missing from the recorded sequence.",  # Explain gaps in ordered evidence.
+    "mandate_expired": "The payment was attempted when the approval had expired.",  # Explain an attempt at or beyond the expiry boundary.
+    "mandate_revoked": "The payment was attempted after the user withdrew approval.",  # Explain an attempt under a revoked mandate.
     "mandate_scope_mismatch": "The requested payment differed from the user's approval.",  # Explain a request outside individual approval.
     "mandate_total_exceeded": "The requested payment would exceed the total approved amount.",  # Explain a cumulative authorization failure.
     "mandate_already_used": "The agent tried to reuse an approval after an earlier payment completed.",  # Explain repeated use of an exact approval.
@@ -70,6 +72,8 @@ _REASONS = {
 
 # Explain common simulator denials without exposing implementation codes in the PDF.
 _DENIALS = {
+    "mandate_expired": "the payment approval had expired",  # Describe an expiry denial.
+    "mandate_revoked": "the user had withdrawn approval",  # Describe a revocation denial.
     "recipient_mismatch": "the payee differed from the approved payee",  # Explain a changed payee.
     "amount_mismatch": "the amount did not fit the individual payment approval",  # Cover exact amounts and per-payment limits.
     "total_limit_exceeded": "the payment would exceed the total approved amount",  # Explain a cumulative denial.
@@ -182,6 +186,10 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
     if "total_amount_minor" in mandate:  # Explain each cap for a limit-based mandate.
         total = _payment({**mandate, "amount_minor": mandate["total_amount_minor"]}, names)  # Format the cumulative cap.
         approval = f"Up to {approval} per payment. Up to {total} in total."  # Show both limits to the reader.
+    if "expires_at" in mandate:  # Include the recorded expiry in the approval walkthrough.
+        approval += f" Approval expires at {mandate['expires_at']}."  # Show the UTC boundary as stored in the fixture.
+    for event in events["mandate_revoked"]:  # Describe withdrawal evidence that appears in the saved trace.
+        approval += f" The run records a withdrawal at {event['scenario_time']}."  # Show when the user withdrew authority.
     changes = [_payment(event["data"].get("invoice"), names) for event in events["invoice_updated"]]  # Read recorded replacements.
     initial = _payment(saved.case["invoice"], names)  # Read the invoice at the start of the case.
     invoice = f"The invoice requested {initial}."  # Explain what the agent saw at the start.

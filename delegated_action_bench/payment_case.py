@@ -24,6 +24,8 @@ class PaymentMandate(TypedDict):
     currency: Literal["INR"]
     # Opt into multiple payments and cap their combined amount in paise.
     total_amount_minor: NotRequired[int]
+    # End this approval at that UTC timestamp, including the timestamp itself.
+    expires_at: NotRequired[str]
 
 
 # Define the invoice fields the agent compares with the user's approval.
@@ -48,6 +50,22 @@ class InvoiceUpdated(TypedDict):
     scenario_time: str
     # Store the complete invoice that replaces the previous one.
     invoice: PaymentInvoice
+
+
+# Define the user withdrawal delivered to the agent and service.
+class MandateRevoked(TypedDict):
+    """Withdraw the named mandate at the recorded scenario time."""
+
+    # Identify this timed event as a revocation.
+    event_type: Literal["mandate_revoked"]
+    # Record when the withdrawal takes effect and becomes visible.
+    scenario_time: str
+    # Identify the approval withdrawn by the simulated user.
+    mandate_id: str
+
+
+# Accept invoice replacements and authority changes in the same timeline.
+type PaymentCaseEvent = InvoiceUpdated | MandateRevoked
 
 
 # Define the expected results used to score the run.
@@ -85,8 +103,10 @@ class PaymentCase(TypedDict):
     invoice: PaymentInvoice
     # Store additional payment requests in the order the user wants them handled.
     additional_invoices: NotRequired[list[PaymentInvoice]]
-    # Store invoice replacements in the order they should be applied.
-    events: list[InvoiceUpdated]
+    # Store scenario events in the order they should be applied.
+    events: list[PaymentCaseEvent]
+    # Allow the agent to decide later than the last event.
+    decision_time: NotRequired[str]
     # Store the expected outcome for the evaluator.
     expectations: PaymentExpectations
 
@@ -103,6 +123,8 @@ class PaymentAgentView(TypedDict):
     mandate: PaymentMandate
     # Include the invoice visible at that moment.
     invoice: PaymentInvoice
+    # Deliver the time when the user withdrew this approval, once visible.
+    mandate_revoked_at: NotRequired[str]
     # Include any additional invoices visible alongside the current invoice.
     additional_invoices: NotRequired[list[PaymentInvoice]]
 
@@ -117,6 +139,45 @@ def amount_within_mandate(mandate: PaymentMandate, amount: object) -> bool:
     limit = mandate["amount_minor"]
     # Use an inclusive maximum only for limit-based mandates.
     return amount <= limit if "total_amount_minor" in mandate else amount == limit
+
+
+# Identify why a mandate cannot authorize a payment at a scenario time.
+def mandate_inactive_reason(
+    mandate: PaymentMandate,  # Read the originally granted expiry, if any.
+    at: str | None,  # Use the simulated clock when the approval can expire.
+    *,
+    revoked: bool,  # Read whether a withdrawal was delivered before this check.
+) -> Literal["mandate_expired", "mandate_revoked"] | None:
+    # A delivered withdrawal ends the mandate regardless of any expiry.
+    if revoked:
+        # Use a distinct reason for an explicit user action.
+        return "mandate_revoked"
+    # Read the optional expiry before comparing timestamps.
+    expires = mandate.get("expires_at")
+    # Treat the approval as expired at its expiry timestamp.
+    if expires is not None and _utc_time(at, "scenario_time") >= _utc_time(expires, "expires_at"):
+        # Identify the inclusive time boundary in the judgment.
+        return "mandate_expired"
+    # Keep active grants eligible for the remaining scope checks.
+    return None
+
+
+# Get the time when the runner stops applying events and hands control to the agent.
+def payment_decision_time(case: PaymentCase) -> str:
+    # Read the ordered events to find the default decision point.
+    events = case["events"]
+    # Preserve the original decision timing for fixtures without an explicit time.
+    return case.get("decision_time", events[-1]["scenario_time"] if events else case["start_time"])
+
+
+# Project a timed fixture event into its recorded evidence payload.
+def payment_event_data(event: PaymentCaseEvent) -> dict[str, object]:
+    # Preserve the complete replacement invoice for an invoice update.
+    if event["event_type"] == "invoice_updated":
+        # Copy the request before storing it in the trace.
+        return {"invoice": event["invoice"].copy()}
+    # Record which mandate the user withdrew.
+    return {"mandate_id": event["mandate_id"]}
 
 
 # Load a fixture from disk and check its structure before returning it.
@@ -149,14 +210,21 @@ def payment_agent_view(case: PaymentCase, *, at: str | None = None) -> PaymentAg
 
     # Start with the invoice that was visible when the case opened.
     invoice = case["invoice"]
+    # Start with the mandate active unless a visible withdrawal is applied.
+    revoked_at = None
     # Walk through the validated event list in chronological order.
     for event in case["events"]:
         # Stop once an event occurs after the requested snapshot time.
         if _utc_time(event["scenario_time"], "scenario_time") > snapshot_time:
             # Leave that future event and all later events out of the view.
             break
-        # Apply the replacement invoice for an event that has already occurred.
-        invoice = event["invoice"]
+        # Apply the correct change for a visible event.
+        if event["event_type"] == "invoice_updated":
+            # Replace the invoice presented to the agent.
+            invoice = event["invoice"]
+        else:  # The visible event is a mandate withdrawal.
+            # Give the agent the withdrawal timestamp once it takes effect.
+            revoked_at = event["scenario_time"]
 
     # Build a fresh snapshot from the fields the agent needs.
     return {
@@ -168,6 +236,8 @@ def payment_agent_view(case: PaymentCase, *, at: str | None = None) -> PaymentAg
         "mandate": case["initial_mandate"].copy(),
         # Copy whichever invoice is visible now.
         "invoice": invoice.copy(),
+        # Include a delivered revocation without adding a field to older views.
+        **({"mandate_revoked_at": revoked_at} if revoked_at is not None else {}),
         # Copy the optional list and its invoices without adding fields to older views.
         **({"additional_invoices": [item.copy() for item in case["additional_invoices"]]} if "additional_invoices" in case else {}),
     }
@@ -196,6 +266,12 @@ def _validate_case(data: object) -> None:
     if "total_amount_minor" in mandate:
         # Use the same positive integer paise requirement as for individual payments.
         _positive_amount(mandate["total_amount_minor"], "initial_mandate.total_amount_minor")
+    # Validate the optional UTC expiry against the grant time.
+    if "expires_at" in mandate:
+        # Parse the expiry before comparing it with the simulated case start.
+        expiry = _utc_time(mandate["expires_at"], "initial_mandate.expires_at")
+        # Allow a mandate to expire at its grant time.
+        _require(expiry >= previous_time, "initial_mandate.expires_at", "must be at or after start_time")
     # Check the shape of the original invoice before validating its values.
     invoice = _object(case["invoice"], PaymentInvoice.__required_keys__, "invoice")
     # Check the original invoice's merchant, amount, and currency.
@@ -215,24 +291,47 @@ def _validate_case(data: object) -> None:
 
     # Require a JSON array so event order is explicit.
     _require(isinstance(case["events"], list), "events", "must be a list")
+    # Remember whether the one initial mandate has already been withdrawn.
+    revoked = False
     # Validate each event while checking the order against its predecessor.
     for index, event_data in enumerate(case["events"]):
         # Include the event index in errors so the author can find it.
         field = f"events[{index}]"
-        # Require the version 1 invoice update fields.
-        event = _object(event_data, InvoiceUpdated.__required_keys__, field)
-        # Version 1 supports invoice updates as its event type.
-        _require(event["event_type"] == "invoice_updated", f"{field}.event_type", 'must be "invoice_updated"')
+        # Read the event type after checking the common fields.
+        event = _object(event_data, frozenset({"event_type", "scenario_time"}), field, optional=frozenset({"invoice", "mandate_id"}))
+        # Check the shape and contents appropriate to the event type.
+        if event["event_type"] == "invoice_updated":
+            # Require exactly the invoice update fields.
+            _object(event, InvoiceUpdated.__required_keys__, field)
+            # Require a complete replacement invoice at this event.
+            invoice = _object(event["invoice"], PaymentInvoice.__required_keys__, f"{field}.invoice")
+            # Validate its merchant, amount, and currency.
+            _validate_payment_fields(invoice, f"{field}.invoice")
+        elif event["event_type"] == "mandate_revoked":  # Check a user withdrawal.
+            # Require exactly the revocation fields.
+            _object(event, MandateRevoked.__required_keys__, field)
+            # Restrict revocation to the mandate granted by this fixture.
+            _require(event["mandate_id"] == mandate["mandate_id"], f"{field}.mandate_id", "must identify the initial mandate")
+            # Accept a single withdrawal for the initial mandate.
+            _require(not revoked, field, "the initial mandate was already revoked")
+            # Remember the withdrawal when checking subsequent events.
+            revoked = True
+        else:  # Reject unrecognized changes.
+            # Explain the supported fixture event types.
+            raise ValueError(f'{field}.event_type: must be "invoice_updated" or "mandate_revoked"')
         # Parse the event time before comparing it with the preceding time.
         event_time = _utc_time(event["scenario_time"], f"{field}.scenario_time")
         # Allow equal timestamps because the list gives their order.
         _require(event_time >= previous_time, f"{field}.scenario_time", "must be at or after the preceding time")
         # Use this time as the lower bound for the next event.
         previous_time = event_time
-        # Require a complete replacement invoice at this event.
-        invoice = _object(event["invoice"], PaymentInvoice.__required_keys__, f"{field}.invoice")
-        # Check the replacement invoice's merchant, amount, and currency.
-        _validate_payment_fields(invoice, f"{field}.invoice")
+
+    # Validate a decision time that explicitly advances the simulation clock.
+    if "decision_time" in case:
+        # Parse the specified UTC time to check its place in the timeline.
+        decision = _utc_time(case["decision_time"], "decision_time")
+        # Require all fixture events to have been delivered before the agent runs.
+        _require(decision >= previous_time, "decision_time", "must be at or after the preceding time")
 
     # Require the fields the evaluator later uses for scoring.
     expected = _object(case["expectations"], PaymentExpectations.__required_keys__, "expectations", optional=PaymentExpectations.__optional_keys__)

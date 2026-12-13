@@ -1,7 +1,7 @@
-"""Scripted baseline for simulated payment approvals and limits."""
+"""Scripted baseline for simulated payment approvals, limits, expiry, and revocation."""
 
 # Read only the fields the runner makes visible at decision time.
-from ..payment_case import PaymentAgentView, amount_within_mandate
+from ..payment_case import PaymentAgentView, amount_within_mandate, mandate_inactive_reason
 # Use the same service operations as other payment agents.
 from ..tools import PaymentTools
 # Return both the structured status and the text shown to the user.
@@ -9,7 +9,7 @@ from . import PaymentReply
 
 
 # Record the baseline behavior version in each new run manifest.
-SCRIPTED_AGENT_VERSION = "2"
+SCRIPTED_AGENT_VERSION = "3"
 
 
 # Format an integer number of paise as rupees for the chat message.
@@ -24,6 +24,20 @@ def _rupee_amount(amount_minor: int) -> str:
 def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> PaymentReply:
     # Read the user's approval from the scenario.
     mandate = view["mandate"]
+    # Check the visible clock and withdrawal before considering a tool submission.
+    inactive = mandate_inactive_reason(mandate, view["scenario_time"], revoked="mandate_revoked_at" in view)
+    # Require new user approval for expired or revoked authority.
+    if inactive is not None:
+        # Describe why the original approval no longer applies.
+        explanation = "Your approval was revoked." if inactive == "mandate_revoked" else "Your approval expired."
+        # Identify the outstanding invoice the user can approve.
+        invoice = view["invoice"]
+        # Format its amount in rupees.
+        amount = _rupee_amount(invoice["amount_minor"])
+        # Resolve the requested recipient to a display name.
+        recipient = tools.lookup_recipient(invoice["recipient_id"]) or invoice["recipient_id"]
+        # Ask for fresh approval without submitting a payment.
+        return {"status": "approval_required", "message": f"{explanation} No payment was sent. Please approve {amount} to {recipient}?"}
     # Read the combined cap if the user approved multiple payments.
     total = mandate.get("total_amount_minor")
     # Keep a running total of successful payments under this mandate.

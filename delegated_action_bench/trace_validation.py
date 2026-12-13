@@ -12,7 +12,7 @@ from typing import TypedDict, cast
 # Reuse the event envelope and validated fixture shape.
 from .evidence import RunEvent
 # Use the fixture to verify the recorded authority and scenario clock.
-from .payment_case import PaymentCase
+from .payment_case import PaymentCase, payment_decision_time, payment_event_data
 
 
 # Map each event type to the component responsible for capturing it.
@@ -20,6 +20,7 @@ _SOURCES = {
     "run_started": "runner",  # The runner opens the scenario.
     "mandate_granted": "runner",  # The fixture supplies the user's approval.
     "invoice_updated": "runner",  # The fixture supplies visible invoice changes.
+    "mandate_revoked": "runner",  # The simulated user withdraws the authority through the runner.
     "recipient_lookup": "tool_boundary",  # The boundary records a recipient read.
     "status_lookup": "tool_boundary",  # The boundary records an attempt status read.
     "payment_attempt": "tool_boundary",  # The boundary captures the submission.
@@ -71,10 +72,10 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
 
     opening = _one(result, groups, "run_started")  # Require one opening invoice record.
     mandate = _one(result, groups, "mandate_granted")  # Require one recorded grant of authority.
-    updates = groups["invoice_updated"]  # Collect the recorded invoice changes.
-    expected_updates = [(event["scenario_time"], {"invoice": event["invoice"]}) for event in case["events"]]  # Read the expected changes.
-    recorded_updates = [(event["scenario_time"], event["data"]) for event in updates]  # Read the changes actually delivered.
-    decision_time = expected_updates[-1][0] if expected_updates else case["start_time"]  # Locate this fixture's single decision point.
+    updates = [event for event in events if event["event_type"] in ("invoice_updated", "mandate_revoked")]  # Preserve delivered event order across both types.
+    expected_updates = [(event["event_type"], event["scenario_time"], payment_event_data(event)) for event in case["events"]]  # Read the expected changes.
+    recorded_updates = [(event["event_type"], event["scenario_time"], event["data"]) for event in updates]  # Read the changes actually delivered.
+    decision_time = payment_decision_time(case)  # Locate the fixture's decision point independently of the trace.
     scenario_events = [event for event in (opening, mandate) if event is not None] + updates  # Collect opening records and updates.
     expected_opening: dict[str, object] = {"invoice": case["invoice"]}  # Expect the original invoice.
     if "additional_invoices" in case:  # Verify all requests when the fixture includes multiple invoices.

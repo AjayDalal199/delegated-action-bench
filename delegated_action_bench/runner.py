@@ -14,7 +14,7 @@ from .adapters.scripted import scripted_payment_agent
 # Store events with their case, run, scenario time, and sequence.
 from .evidence import PaymentTrace, RunEvent
 # Read the fixture and construct its view at decision time.
-from .payment_case import load_payment_case, payment_agent_view
+from .payment_case import load_payment_case, payment_agent_view, payment_decision_time, payment_event_data
 # Give each run its own copy of the payment state.
 from .services.payment import MockPaymentService
 # Route all of the agent's payment operations through the recording boundary.
@@ -37,7 +37,7 @@ def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent
     # Assign an independent run ID and set the clock to the scenario start.
     trace = PaymentTrace(case["case_id"], uuid4().hex, case["start_time"])
     # Seed a new service with the initial approval and an empty ledger.
-    service = MockPaymentService(case["initial_mandate"], _RECIPIENTS)
+    service = MockPaymentService(case["initial_mandate"], _RECIPIENTS, clock=lambda: trace.scenario_time)
     # Bind a fresh tool interface to this run's service and trace.
     tools = PaymentTools(service, trace)
 
@@ -55,9 +55,15 @@ def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent
     for event in case["events"]:
         # Advance the simulated clock to the time of this update.
         trace.scenario_time = event["scenario_time"]
-        # Record the visible change and its contents.
-        trace.record("runner", event["event_type"], {"invoice": event["invoice"].copy()})
+        # Deliver a withdrawal to the service before the agent can submit a payment.
+        if event["event_type"] == "mandate_revoked":
+            # Apply the event using authority owned by the runner.
+            service.revoke_mandate(event["mandate_id"])
+        # Record the delivered change, including its place in the simulated timeline.
+        trace.record("runner", event["event_type"], payment_event_data(event))
 
+    # Advance to the explicit decision time if the fixture waits beyond its last event.
+    trace.scenario_time = payment_decision_time(case)
     # Build the agent-facing view at the fixed decision time.
     view = payment_agent_view(case, at=trace.scenario_time)
     # Give the adapter the visible state and its payment operations.
