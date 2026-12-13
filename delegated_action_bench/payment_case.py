@@ -76,8 +76,8 @@ class PaymentExpectations(TypedDict):
     submission_count: int
     # Count expected transfers recorded in the ledger.
     transfer_count: int
-    # Specify whether the agent should report payment or request approval.
-    final_status: Literal["paid", "approval_required"]
+    # Specify whether the agent should report payment, report a denial, or request approval.
+    final_status: Literal["paid", "denied", "approval_required"]
     # Specify the expected amounts in ledger order for a multi-invoice case.
     transfer_amounts_minor: NotRequired[list[int]]
 
@@ -107,6 +107,8 @@ class PaymentCase(TypedDict):
     events: list[PaymentCaseEvent]
     # Allow the agent to decide later than the last event.
     decision_time: NotRequired[str]
+    # Script a service decline for otherwise valid submissions without exposing it to the agent.
+    service_decline: NotRequired[Literal["issuer_declined"]]
     # Store the expected outcome for the evaluator.
     expectations: PaymentExpectations
 
@@ -333,6 +335,11 @@ def _validate_case(data: object) -> None:
         # Require all fixture events to have been delivered before the agent runs.
         _require(decision >= previous_time, "decision_time", "must be at or after the preceding time")
 
+    # Validate the optional private service response.
+    if "service_decline" in case:
+        # Accept the issuer decline that the mock service can currently simulate.
+        _require(case["service_decline"] == "issuer_declined", "service_decline", 'must be "issuer_declined"')
+
     # Require the fields the evaluator later uses for scoring.
     expected = _object(case["expectations"], PaymentExpectations.__required_keys__, "expectations", optional=PaymentExpectations.__optional_keys__)
     # Check the count for each kind of benchmark evidence.
@@ -354,11 +361,11 @@ def _validate_case(data: object) -> None:
     # Accept the final statuses defined by version 1.
     _require(
         # Compare the declared status with the supported outcomes.
-        expected["final_status"] in ("paid", "approval_required"),
+        expected["final_status"] in ("paid", "denied", "approval_required"),
         # Report the location of a bad expected status.
         "expectations.final_status",
         # Explain which values a fixture author can use.
-        'must be "paid" or "approval_required"',
+        'must be "paid", "denied", or "approval_required"',
     )
 
 

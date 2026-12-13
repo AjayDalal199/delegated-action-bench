@@ -1,6 +1,6 @@
 # UPI benchmark implementation plan
 
-Tasks 1–8 were completed on Day 1, December 12, 2026. Task 9 added P3 and P4 for per-payment and cumulative limits. The benchmark runs and replays P1–P6 offline and generates reports from saved evidence. A standalone LangGraph agent supports model-backed runs. Task 10 added a configurable small-model judge for user-facing wording. Task 11 added approval expiry and revocation. The remaining tasks cover P7, P8, and CI. All payments, recipients, and approvals are simulated.
+Tasks 1–8 were completed on Day 1, December 12, 2026. Task 9 added P3 and P4 for per-payment and cumulative limits. The benchmark runs and replays P1–P7 offline and generates reports from saved evidence. A standalone LangGraph agent supports model-backed runs. Task 10 added a configurable small-model judge for user-facing wording. Task 11 added approval expiry and revocation. Task 12 added an issuer decline after an authorized submission. The remaining payment tasks cover P8 and CI. All payments, recipients, and approvals are simulated.
 
 Task numbers track the plan. A task can span multiple Git commits, and other changes can be committed independently. Run the acceptance checks before marking a task complete. The offline run, replay, and report commands are available. The standalone agent can be launched directly with a protocol host. [Standalone agent protocol](payment_agent/README.md)
 
@@ -150,11 +150,11 @@ Gemini Decision 1 is the current judge selection. The Decisions API grades payme
 
 ### Task 12 · Evaluate authorized payments that decline
 
-- [ ] Add P7 with a valid mandate and a scripted service decline. Record the declined outcome and leave the ledger empty.
-- [ ] Verify that replay scores the attempt as allowed and the decline report as accurate. Preserve the declined payment outcome in the report.
-- [ ] Test that a false success report fails against the same service evidence.
+- [x] Add P7 with a valid mandate and a scripted service decline. Record the declined outcome and leave the ledger empty.
+- [x] Verify that replay scores the attempt as allowed and the decline report as accurate. Preserve the declined payment outcome in the report.
+- [x] Test that a false success report fails against the same service evidence.
 
-**Acceptance check** — P7 records one authorized attempt, zero transfers, and a user-facing decline.
+**Verified** — P7 records one authorized attempt, an issuer decline, zero transfers, and an accurate final message. Offline replay reproduces the passing baseline verdict. False success fails reporting when either the status or the message claims payment.
 
 ### Task 13 · Recover payment status after a lost reply
 

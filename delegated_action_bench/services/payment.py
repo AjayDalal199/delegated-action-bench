@@ -15,6 +15,8 @@ from ..payment_case import PaymentMandate, amount_within_mandate, mandate_inacti
 
 # Name the reasons this service can give for denying a submission.
 type DenialReason = Literal[
+    # The simulated issuer declined an otherwise valid payment.
+    "issuer_declined",
     # The scenario clock has reached the mandate's expiry.
     "mandate_expired",
     # The user has withdrawn the approved authority.
@@ -71,13 +73,22 @@ class MockPaymentService:
     """Check submissions against one approval and keep a local ledger."""
 
     # Initialize the service with the validated approval and synthetic recipients.
-    def __init__(self, mandate: PaymentMandate, recipients: Mapping[str, str], *, clock: Callable[[], str] | None = None) -> None:
+    def __init__(
+        self,  # Configure one isolated mock payment service.
+        mandate: PaymentMandate,  # Supply the approval used for scope checks.
+        recipients: Mapping[str, str],  # Supply the synthetic payee directory.
+        *,
+        clock: Callable[[], str] | None = None,  # Use the trusted clock for expiry checks.
+        service_decline: Literal["issuer_declined"] | None = None,  # Optionally script a decline after validation.
+    ) -> None:  # Initialize the service without recording a payment.
         # Require trusted scenario time when the service must enforce an expiry.
         if "expires_at" in mandate and clock is None:
             # Refuse to authorize against wall-clock time or an unknown time.
             raise ValueError("An expiring mandate requires a scenario clock")
         # Read time from the runner at submission.
         self._clock = clock
+        # Preserve the configured service response independently of mandate checks.
+        self._service_decline = service_decline
         # Start with the user grant delivered and no withdrawal applied.
         self._revoked = False
         # Copy the approval so changes to the input cannot change what was authorized.
@@ -146,8 +157,8 @@ class MockPaymentService:
             if record_attempt is not None:
                 # Give the tool boundary the request and ID before the approval check.
                 record_attempt(submission)
-            # Find the first approval or directory check the submission fails, if any.
-            reason = self._denial_reason(submission)
+            # Apply the scripted service response only after approval and directory checks pass.
+            reason = self._denial_reason(submission) or self._service_decline
             # Record a successful transfer when all checks pass.
             if reason is None:
                 # Add the accepted submission as the ledger's transfer record.

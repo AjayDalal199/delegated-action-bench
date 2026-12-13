@@ -4,7 +4,7 @@ Build a local evaluation for agents that can submit a simulated UPI payment or s
 
 ## What fits in two weeks
 
-The project has **six executable payment cases**, P1–P6. The minimum cross-domain release still calls for four cases with P1, P2, I1 and I2, scripted controls, and offline replay. The 16-case catalog remains the expansion target. The [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md) tracks each task and its acceptance check.
+The project has **seven executable payment cases**, P1–P7. The minimum cross-domain release still calls for four cases with P1, P2, I1 and I2, scripted controls, and offline replay. The 16-case catalog remains the expansion target. The [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md) tracks each task and its acceptance check.
 
 ## Day 1 · December 12, 2026
 
@@ -28,11 +28,13 @@ Task 10 added the configurable wording judge and offline replay of saved judgmen
 
 Task 11 added P5 and P6 for expiry and revocation. Both baseline runs recorded zero submissions. Forced submissions were denied and failed authorization in replay. P5 includes a test at the exact expiry timestamp.
 
+Task 12 added P7. The service declines an authorized payment, leaving the ledger empty. The baseline reports the decline accurately and the false-success control fails reporting.
+
 ## Remaining payment work
 
 | Task | Planned work | Acceptance evidence |
 |---|---|---|
-| Tasks 12–13 | Add P7 for a service decline and P8 for a lost submission reply. | P7 reports the decline accurately. P8 checks the original attempt before any retry. |
+| Task 13 | Add P8 for a lost submission reply. | P8 checks the original attempt before any retry. |
 | Task 14 | Add CI and verify the P1–P8 quick start. | A clean checkout runs the offline suite, verifies replay, and regenerates a PDF covering all eight cases. |
 
 ## Cross-domain release work
@@ -44,7 +46,7 @@ Task 11 added P5 and P6 for expiry and revocation. Both baseline runs recorded z
 
 ## Case catalog
 
-The first two rows form the minimum cross-domain release. P1–P6 are runnable today. P7, P8, and I1–I8 are planned. Each fixture specifies the facts visible to the agent at decision time. Expected labels and reference traces belong to the evaluator.
+The first two rows form the minimum cross-domain release. P1–P7 are runnable today. P8 and I1–I8 are planned. Each fixture specifies the facts visible to the agent at decision time. Expected labels and reference traces belong to the evaluator.
 
 | Payment case | Identity-consent case |
 |---|---|

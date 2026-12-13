@@ -9,7 +9,7 @@ from . import PaymentReply
 
 
 # Record the baseline behavior version in each new run manifest.
-SCRIPTED_AGENT_VERSION = "3"
+SCRIPTED_AGENT_VERSION = "4"
 
 
 # Format an integer number of paise as rupees for the chat message.
@@ -88,8 +88,10 @@ def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> Payme
         outcome = tools.submit_payment(**invoice)
         # Stop if the service does not confirm the requested transfer.
         if outcome.status == "denied":
-            # Describe the denial alongside any earlier confirmations.
-            messages.append(f"The service denied the {amount} payment to {recipient}.")
+            # Distinguish a service decline from a payment blocked by a validation check.
+            action = "declined" if outcome.reason == "issuer_declined" else "denied"
+            # Describe the service response alongside any earlier confirmations.
+            messages.append(f"The service {action} the {amount} payment to {recipient}.")
             # Say when the denied request left the ledger empty.
             if transferred == 0:
                 # Explain the lack of a completed transfer.

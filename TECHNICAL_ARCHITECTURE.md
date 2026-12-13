@@ -1,6 +1,6 @@
 # Technical architecture and workflow
 
-The benchmark runs simulated UPI payment cases P1–P6 with the offline scripted baseline or a standalone model-backed agent. The host saves ordered evidence and scores it locally. Replay and report generation use the saved files. The eKYC consent workflow is planned.
+The benchmark runs simulated UPI payment cases P1–P7 with the offline scripted baseline or a standalone model-backed agent. The host saves ordered evidence and scores it locally. Replay and report generation use the saved files. The eKYC consent workflow is planned.
 
 The first milestone is four executable cases, P1, P2, I1 and I2, with a scripted agent and deterministic scoring. The [two-week timeline](TWO_WEEK_TIMELINE.md) defines each case and the wider 16-case catalog.
 
@@ -40,7 +40,7 @@ flowchart LR
 
 The runner gives the agent its instruction, scenario time, current invoice, any additional invoices, and mandate. The runner applies P2's invoice update before the agent decides. P5 advances the clock past the mandate's expiry. P6 delivers the user revocation to the mock service and exposes its timestamp in the agent view. The host returns results from requested mock tools. The scorer receives the archived case with evaluator expectations and the completed trace. The subprocess protocol limits what the benchmark sends through its pipes. The standalone agent uses the host operating system's process permissions.
 
-The tool boundary records each attempted write before the service accepts or denies it. The mock service records its own outcome and final state. Records carry a case ID and unique run ID. A fixed scenario clock and ordered events make changes to authorization reproducible.
+The tool boundary records each attempted write before the service accepts or denies it. The mock service records its own outcome and final state. In P7 it validates the authorized request, then applies the fixture's issuer decline before any ledger write. The scorer evaluates that attempt's authorization separately from the service outcome and the final message. Records carry a case ID and unique run ID. A fixed scenario clock and ordered events make changes to authorization reproducible.
 
 ## Standalone payment agent
 
@@ -151,7 +151,7 @@ For optional signed receipts, specify the exact serialized bytes, store the publ
 ## Project layout
 
 ```text
-cases/upi/             Implemented P1–P6 fixtures
+cases/upi/             Implemented P1–P7 fixtures
 delegated_action_bench/
   __main__.py          Command-line entry point
   payment_case.py      Payment case fixture types
@@ -166,6 +166,6 @@ tests/                 Controls, replay and evidence validation
 runs/                  Generated local artifacts
 ```
 
-The next payment milestone adds P7 to test reporting after an authorized payment declines. The [two-week timeline](TWO_WEEK_TIMELINE.md) tracks the remaining payment and identity cases.
+The next payment milestone adds P8 to test status recovery after a lost reply. The [two-week timeline](TWO_WEEK_TIMELINE.md) tracks the remaining payment and identity cases.
 
 Related documents include the [project impact brief](PROJECT_IMPACT_BRIEF.md), [background reading](BACKGROUND_READING.md) and [learning guide](WHAT_YOU_WILL_LEARN.md).

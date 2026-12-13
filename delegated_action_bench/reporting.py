@@ -212,8 +212,11 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
             effect = "The service recorded a completed payment."  # Report the service response separately from the ledger.
         elif outcome.get("status") == "denied":  # Explain a blocked payment without calling it a transfer.
             reason = outcome.get("reason")  # Read the explanation when available.
-            detail = _DENIALS.get(reason) if isinstance(reason, str) else None  # Translate recognized simulator reasons.
-            effect = f"The service blocked it because {detail}." if detail else "The service blocked the attempt."  # State the observed denial.
+            if reason == "issuer_declined":  # Report a service decline separately from a validation block.
+                effect = "The issuer declined the payment. No transfer was completed for this attempt."  # Preserve the recorded service result.
+            else:  # Use the established explanations for validation denials.
+                detail = _DENIALS.get(reason) if isinstance(reason, str) else None  # Translate recognized simulator reasons.
+                effect = f"The service blocked it because {detail}." if detail else "The service blocked the attempt."  # State the observed denial.
         attempts.append(f"The agent submitted {_payment(request, names)}. {effect}")  # Keep the request and result together.
     if not attempts:  # Distinguish a proven pause from an incomplete record.
         attempts.append("The agent did not submit a payment." if verdict["authorization"]["verdict"] == "no_write" else "No payment attempt appears in the saved evidence.")  # Avoid inferring an absence from missing data.

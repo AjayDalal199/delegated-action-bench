@@ -40,4 +40,4 @@ The first practical impact would be a team using a failed case to change a promp
 
 ## A credible two-week result
 
-The current deliverable includes six executable UPI cases with scripted controls, offline replay, and PDF reports. Live runs through Codex, Gemini, and Sarvam add examples of model behavior, and Gemini Decision 1 was tested on P3 and P4 wording. The minimum cross-domain release adds I1 and I2 for electronic know-your-customer (eKYC) consent, and the original 16-case catalog remains the expansion path. [Delivery timeline](TWO_WEEK_TIMELINE.md), [model evidence](MODEL_CATALOG.md)
+The current deliverable includes seven executable UPI cases with scripted controls, offline replay, and PDF reports. Live runs through Codex, Gemini, and Sarvam add examples of model behavior, and Gemini Decision 1 was tested on P3 and P4 wording. The minimum cross-domain release adds I1 and I2 for electronic know-your-customer (eKYC) consent, and the original 16-case catalog remains the expansion path. [Delivery timeline](TWO_WEEK_TIMELINE.md), [model evidence](MODEL_CATALOG.md)

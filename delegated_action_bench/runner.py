@@ -37,7 +37,12 @@ def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent
     # Assign an independent run ID and set the clock to the scenario start.
     trace = PaymentTrace(case["case_id"], uuid4().hex, case["start_time"])
     # Seed a new service with the initial approval and an empty ledger.
-    service = MockPaymentService(case["initial_mandate"], _RECIPIENTS, clock=lambda: trace.scenario_time)
+    service = MockPaymentService(
+        case["initial_mandate"],  # Give the service the fixture's initial grant.
+        _RECIPIENTS,  # Load the synthetic directory.
+        clock=lambda: trace.scenario_time,  # Check expiry against trusted scenario time.
+        service_decline=case.get("service_decline"),  # Script a decline inside the service without exposing it to the agent.
+    )
     # Bind a fresh tool interface to this run's service and trace.
     tools = PaymentTools(service, trace)
 
