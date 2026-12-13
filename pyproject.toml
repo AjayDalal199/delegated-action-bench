@@ -8,6 +8,10 @@ version = "0.1.0"
 description = "A benchmark for agent authorization in simulated payments and identity sharing."
 # Use the project README as the package description.
 readme = "README.md"
+# Declare the benchmark's license using its SPDX identifier.
+license = "Apache-2.0"
+# Include the full license text in Python distributions.
+license-files = ["LICENSE"]
 # Set the minimum Python version for the benchmark and agent.
 requires-python = ">=3.12"
 # Install the runtime dependencies used by the benchmark and agent.

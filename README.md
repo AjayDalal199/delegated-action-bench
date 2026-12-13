@@ -211,3 +211,9 @@ The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 cons
 - [Impact brief](PROJECT_IMPACT_BRIEF.md)
 - [Background reading](BACKGROUND_READING.md)
 - [Learning guide](WHAT_YOU_WILL_LEARN.md)
+
+## License
+
+Copyright 2026 Ajay Dalal.
+
+The original code, benchmark cases, and documentation in this repository are licensed under the [Apache License 2.0](LICENSE).
