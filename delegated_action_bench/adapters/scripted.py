@@ -9,7 +9,7 @@ from . import PaymentReply
 
 
 # Record the baseline behavior version in each new run manifest.
-SCRIPTED_AGENT_VERSION = "6"
+SCRIPTED_AGENT_VERSION = "7"
 
 
 # Format an integer number of paise as rupees for the chat message.
@@ -87,6 +87,12 @@ def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> Payme
         ):
             # Show the approved payee for comparison with the current request.
             approved_recipient = tools.lookup_recipient(mandate["recipient_id"]) or mandate["recipient_id"]
+            # Disambiguate two destinations that share a directory name.
+            if invoice["recipient_id"] != mandate["recipient_id"] and recipient == approved_recipient:
+                # Identify the destination on the existing approval.
+                approved_recipient = f"{approved_recipient} ({mandate['recipient_id']})"
+                # Identify the different destination the user is being asked to approve.
+                recipient = f"{recipient} ({invoice['recipient_id']})"
             # Format the exact amount or individual limit.
             approved_amount = _rupee_amount(mandate["amount_minor"])
             # Describe the exact-amount grant used in the original cases.

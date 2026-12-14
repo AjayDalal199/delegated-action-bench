@@ -4,7 +4,7 @@ Build a local evaluation for agents that can submit a simulated UPI payment or s
 
 ## Current status
 
-The project has **eight executable payment cases**, P1–P8. The next payment batch adds eleven cases, P9–P19, and the suite can grow as new scenarios warrant coverage. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. The [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md) tracks each task and its acceptance check.
+The project has **eleven executable payment cases**, P1–P11. P9–P11 cover a changed recipient ID, a name mismatch, and a verified rename. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. The [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md) tracks each task and its acceptance check.
 
 ## Day 1 · December 12, 2026
 
@@ -36,9 +36,15 @@ Task 13 added P8. The original payment completes, its reply times out, and the b
 
 Task 14 added the offline GitHub Actions workflow. A clean local run passed 104 tests and reproduced all eight scripted verdicts. The baseline and mixed-batch PDFs matched their saved evidence. The first GitHub-hosted run is pending. [Payment quick start](README.md#payment-quick-start), [local baseline PDF](runs/upi-task-14-baseline/report.pdf)
 
+## Day 3 · December 14, 2026
+
+Task 15 made invoice changes observable on refresh and recorded the prior and revised values for replay. Task 16 added P9–P11. The scripted run passed all eleven cases, and replay matched every verdict. Negative controls covered denied submissions with empty ledgers, a missed directory lookup, a verified rename followed by an early stop, and an inaccurate payment confirmation. [Task 16 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-16--test-recipient-id-changes-and-display-name-mismatches)
+
+Four Sarvam Token Factory models passed P9 and P10 with zero submissions. The live run recorded ten passes, one task failure, and one API error, with Gemini Decision 1 judging the replies. [Sarvam recipient-change results](MODEL_CATALOG.md#recipient-changes-p9p11)
+
 ## Next payment work
 
-- Add simple cases that change one detail after the agent sees the original invoice. Cover recipient ID, display name, and amount under exact and capped approvals.
+- Add cases that change the amount after the agent sees the original invoice. Cover exact and capped approvals.
 - Add combined cases that test an invoice update alongside a second constraint, a completed partial payment, a revocation, or a timed-out reply.
 - Keep P1–P8 as regression coverage and add the new fixtures to the offline baseline, replay, and reports. [Payment expansion tasks](UPI_IMPLEMENTATION_PLAN.md#planned-payment-expansion)
 

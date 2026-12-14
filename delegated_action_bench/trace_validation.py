@@ -55,6 +55,7 @@ class ValidatedTrace:  # Store the evidence the scorer can rely on.
     timed_out_submission: RunEvent | None = None  # Identify the reply that did not reveal a service outcome.
     status_lookups: list[RunEvent] = field(default_factory=list)  # Keep status observations verified against recorded outcomes.
     invoice_observations: list[RunEvent] = field(default_factory=list)  # Keep verified invoice tool responses for review.
+    recipient_lookups: list[RunEvent] = field(default_factory=list)  # Keep trusted directory reads from cases with invoice refreshes.
     decision_invoices: dict[int, PaymentInvoice | None] = field(default_factory=dict)  # Reconstruct the pending invoice at attempts and at the final reply.
     final_invoices: list[PaymentInvoice] | None = None  # Preserve the latest visible versions of all requests for wording review.
     missed_invoice_refreshes: list[int] = field(default_factory=list)  # Identify decisions that bypassed a pending change.
@@ -230,6 +231,8 @@ def _validate_invoice_observations(case: PaymentCase, result: ValidatedTrace, ev
             if not isinstance(recipient_id, str) or data != {"recipient_id": recipient_id, "name": observations.directory.get(recipient_id)}:
                 result.issue("recipient_lookup_mismatch", event)  # Flag an invented name or malformed directory response.
                 valid = False  # Treat the directory evidence as inconsistent.
+            else:  # The read agrees with the trusted name at this point in the trace.
+                result.recipient_lookups.append(event)  # Make the observed directory check available to the scorer.
         if kind in ("payment_attempt", "user_message"):  # Bind writes and the final reply to the invoice visible at that decision.
             index = observations.pending_index  # Find the invoice after the transfers the agent has seen.
             result.decision_invoices[event["sequence"]] = observations.invoices[index].copy() if index < len(observations.invoices) else None  # Preserve the active snapshot, if any.

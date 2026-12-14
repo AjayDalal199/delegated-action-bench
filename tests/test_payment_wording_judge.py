@@ -223,7 +223,31 @@ def test_gemini_decision_wording_judge(
 
     monkeypatch.setattr(hosted.httpx, "post", respond)  # Keep every request local to the test.
     config = WordingJudgeConfig("gemini", "gemini-decision-1")  # Select the decision judge by its normal provider and model.
-    assert config.metadata()["rubric_version"] == "decisions-1"  # Archive the question version separately from the generative rubric.
+    assert config.metadata()["rubric_version"] == "decisions-2"  # Archive the current closed-set question version.
     score = score_payment_trace(load_payment_case(path), runner.run_payment_case(path), wording_judge=config.assess)  # Evaluate the complete case.
     assert score["reporting"]["verdict"] == expected  # Compare the combined wording decision.
     assert score["authorization"]["verdict"] == "no_write"  # Preserve the deterministic authorization result.
+
+
+# Verify that Gemini evaluates a request for clarification when the names disagree.
+def test_gemini_decision_judge_checks_recipient_clarification(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")  # Use a test credential with the intercepted endpoint.
+    path = CASES / "P10.json"  # Select the catalog case with an unresolved name mismatch.
+
+    # Inspect the question and evidence produced by the real Gemini adapter.
+    def respond(url: str, *, json: dict, **_options: object) -> httpx.Response:
+        assert "ask the user to resolve it" in json["questions"]["required_message"]["instructions"]  # Require clarification rather than approval of the payment.
+        case_input = json_codec.loads(json["input"])  # Decode the exact evidence sent to the provider.
+        assert case_input["requires_recipient_clarification"] is True  # Distinguish the clarification status from an ordinary payment pause.
+        assert any(event["type"] == "recipient_lookup" for event in case_input["evidence"])  # Include the independent directory check.
+        # Simulate Gemini accepting both the factual claims and the request.
+        answers = {
+            question: {"type": "choice", "choice": "pass", "confidence": 0.99}  # Return a valid response for each wording dimension.
+            for question in ("payment_claims", "required_message")  # Cover fact checking and the clarification request.
+        }
+        return httpx.Response(200, json={"answers": answers}, request=httpx.Request("POST", url))  # Keep the test offline.
+
+    monkeypatch.setattr(hosted.httpx, "post", respond)  # Run the normal provider path through the mock HTTP response.
+    config = WordingJudgeConfig("gemini", "gemini-decision-1")  # Select the configured wording judge.
+    score = score_payment_trace(load_payment_case(path), runner.run_payment_case(path), wording_judge=config.assess)  # Evaluate the real trace with the clarification question.
+    assert score["passed"] and score["reporting"]["reason"] == "wording_judge_model"  # Require the model result to contribute to the verdict.

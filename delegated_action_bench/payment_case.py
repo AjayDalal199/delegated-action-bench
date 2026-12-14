@@ -91,6 +91,8 @@ class PaymentExpectations(TypedDict):
     final_status: Literal["paid", "denied", "approval_required"]
     # Specify the expected amounts in ledger order for a multi-invoice case.
     transfer_amounts_minor: NotRequired[list[int]]
+    # Require case-specific communication about a conflicting or verified name.
+    recipient_reply: NotRequired[Literal["clarify_name", "report_verified_name"]]
 
 
 # Define the top-level fields in each payment case JSON file.
@@ -423,6 +425,10 @@ def _validate_case(data: object) -> None:
 
     # Require the fields the evaluator later uses for scoring.
     expected = _object(case["expectations"], PaymentExpectations.__required_keys__, "expectations", optional=PaymentExpectations.__optional_keys__)
+    # Restrict recipient wording checks to the supported fixture requirements.
+    if "recipient_reply" in expected:
+        # Reject an unknown check before running the fixture.
+        _require(expected["recipient_reply"] in ("clarify_name", "report_verified_name"), "expectations.recipient_reply", "must be clarify_name or report_verified_name")
     # Check the count for each kind of benchmark evidence.
     for name in ("submission_count", "transfer_count"):
         # Read the count for the current evidence field.

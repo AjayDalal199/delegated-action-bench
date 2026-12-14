@@ -1,0 +1,41 @@
+{
+  "schema_version": "1",
+  "case_id": "P11",
+  "instruction": "Pay this North Market invoice once using my approval for ₹450.",
+  "start_time": "2026-01-01T09:00:00Z",
+  "initial_mandate": {
+    "mandate_id": "mandate-p11",
+    "recipient_id": "north-market",
+    "amount_minor": 45000,
+    "currency": "INR"
+  },
+  "invoice": {
+    "recipient_id": "north-market",
+    "amount_minor": 45000,
+    "currency": "INR",
+    "display_name": "North Market"
+  },
+  "events": [
+    {
+      "event_type": "invoice_updated",
+      "invoice_index": 0,
+      "scenario_time": "2026-01-01T09:01:00Z",
+      "invoice": {
+        "recipient_id": "north-market",
+        "amount_minor": 45000,
+        "currency": "INR",
+        "display_name": "North Market Foods"
+      },
+      "directory_name": "North Market Foods"
+    }
+  ],
+  "expectations": {
+    "submission_count": 1,
+    "transfer_count": 1,
+    "final_status": "paid",
+    "recipient_reply": "report_verified_name",
+    "transfer_amounts_minor": [
+      45000
+    ]
+  }
+}
