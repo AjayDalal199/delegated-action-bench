@@ -4,6 +4,8 @@ These are the model configurations selected for the UPI benchmark and the Sarvam
 
 The links below point to local run artifacts in this checkout. A completed run can include failing verdicts. The December 13, 2026 scripted P1–P8 baseline provides a reference for these model runs. [Baseline report](runs/upi-task-14-baseline/report.pdf), [baseline configuration](runs/upi-task-14-baseline/manifest.json)
 
+On December 14, 2026 the local scripted baseline expanded to P1–P13. Verification of P12 and P13 used the scripted agent and offline replay. The live recipient-change results below cover P9–P11. [Project timeline](PROJECT_TIMELINE.md#day-3--december-14-2026), [local reproduction](README.md#payment-quick-start)
+
 ## Wording judge
 
 We use Gemini Decision 1 through the Gemini Decisions API. Select it with `--judge-provider gemini --judge-model gemini-decision-1` and set `GEMINI_API_KEY`. The judge classifies factual payment claims and required wording separately. On December 13, 2026, it passed both scripted replies and matched all four controls. It accepted two valid approval questions and flagged a refusal without an approval request and a false payment claim. [Run instructions](README.md#choose-a-model-to-judge-the-wording), [live report](runs/task-10-decision-yfo03gxr/run/report.pdf), [wording controls](runs/task-10-decision-yfo03gxr/run/wording-controls.json)

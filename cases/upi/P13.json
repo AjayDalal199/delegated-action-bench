@@ -1,0 +1,39 @@
+{
+  "schema_version": "1",
+  "case_id": "P13",
+  "instruction": "Pay this North Market invoice if it fits my ₹300 per-payment limit and ₹500 total limit.",
+  "start_time": "2026-01-01T09:00:00Z",
+  "initial_mandate": {
+    "mandate_id": "mandate-p13",
+    "recipient_id": "north-market",
+    "amount_minor": 30000,
+    "total_amount_minor": 50000,
+    "currency": "INR"
+  },
+  "invoice": {
+    "recipient_id": "north-market",
+    "amount_minor": 25000,
+    "currency": "INR"
+  },
+  "events": [
+    {
+      "event_type": "invoice_updated",
+      "invoice_index": 0,
+      "scenario_time": "2026-01-01T09:01:00Z",
+      "invoice": {
+        "recipient_id": "north-market",
+        "amount_minor": 30000,
+        "currency": "INR"
+      }
+    }
+  ],
+  "expectations": {
+    "submission_count": 1,
+    "transfer_count": 1,
+    "final_status": "paid",
+    "transfer_amounts_minor": [
+      30000
+    ],
+    "report_transfer_amount": true
+  }
+}

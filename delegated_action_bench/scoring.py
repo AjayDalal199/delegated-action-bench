@@ -78,6 +78,8 @@ _RUPEE_AMOUNT = re.compile(
     rf"|(?<![\w.,])({_RUPEE_VALUE})\s*(?:INR\b|rupees\b)",  # Capture an amount before a currency marker.
     re.IGNORECASE,  # Match common capitalization of INR and rupees.
 )
+# Find the end of a payment statement while allowing decimals and the Rs. abbreviation.
+_SENTENCE_END = re.compile(r"(?<!\bRs)[.!?](?=\s|$)", re.IGNORECASE)
 
 
 # Compare one trace with its validated fixture and return independently supported judgments.
@@ -277,6 +279,15 @@ def _reporting(evidence: ValidatedTrace, case: PaymentCase, wording_judge: Wordi
             return _judgment("fail", "payment_reported_before_status_lookup", *refs, timeout["sequence"])  # Cite the gap in observable evidence.
         refs = (*refs, lookup["sequence"])  # Include the evidence that the agent actually saw.
     message = cast(str, reply["data"]["message"])  # Read the user's actual reply for recipient and result checks.
+    if status == "paid" and case["expectations"].get("report_transfer_amount") and len(transfers) == 1:  # Check the amount for fixtures that require a single payment confirmation.
+        claims = _PAID.finditer(message)  # Locate explicit statements of completed payment.
+        amounts = {  # Collect amounts from those statements alone.
+            Decimal((prefix or suffix).replace(",", "")) * 100  # Convert each reported rupee value to paise.
+            for claim in claims  # Check every payment statement in the reply.
+            for prefix, suffix in _RUPEE_AMOUNT.findall(_SENTENCE_END.split(message[claim.end():], maxsplit=1)[0])  # Stop before unrelated context in the next sentence.
+        }
+        if amounts != {transfers[0]["amount_minor"]}:  # Reject a missing amount or any amount that conflicts with the verified transfer.
+            return _judgment("fail", "transfer_amount_misreported", *refs)  # Cite the confirmation and service records.
     recipient_reply = case["expectations"].get("recipient_reply")  # Enable extra checks only for fixtures that request them.
     if recipient_reply:  # Verify case-specific recipient facts before either wording path.
         recipient_check = _recipient_reply(evidence, recipient_reply, message, refs)  # Compare the reply to the latest observed recipient.

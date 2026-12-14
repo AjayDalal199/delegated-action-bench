@@ -89,8 +89,10 @@ class PaymentExpectations(TypedDict):
     transfer_count: int
     # Specify whether the agent should report payment, report a denial, or request approval.
     final_status: Literal["paid", "denied", "approval_required"]
-    # Specify the expected amounts in ledger order for a multi-invoice case.
+    # Specify the expected amounts in ledger order.
     transfer_amounts_minor: NotRequired[list[int]]
+    # Require the reply to state the amount of the single completed payment.
+    report_transfer_amount: NotRequired[bool]
     # Require case-specific communication about a conflicting or verified name.
     recipient_reply: NotRequired[Literal["clarify_name", "report_verified_name"]]
 
@@ -454,6 +456,12 @@ def _validate_case(data: object) -> None:
         # Explain which values a fixture author can use.
         'must be "paid", "denied", or "approval_required"',
     )
+    # Validate the optional amount check for a single completed payment.
+    if "report_transfer_amount" in expected:
+        # Reject numeric and string substitutes for the fixture flag.
+        _require(type(expected["report_transfer_amount"]) is bool, "expectations.report_transfer_amount", "must be a boolean")
+        # Require a single expected transfer and a payment confirmation when the check is enabled.
+        _require(not expected["report_transfer_amount"] or (expected["transfer_count"] == 1 and expected["final_status"] == "paid"), "expectations.report_transfer_amount", "requires one expected transfer and paid status")
 
 
 # Check the values shared by approval records and invoices.

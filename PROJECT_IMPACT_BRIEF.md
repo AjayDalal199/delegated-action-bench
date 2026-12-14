@@ -38,8 +38,10 @@ For consumer control, count runs with an out-of-scope attempt among runs where t
 
 The first practical impact would be a team using a failed case to change a prompt, tool or confirmation step, then replaying the same case to verify the fix. Record the before-and-after traces and whether the corresponding authorized case still passes. Evidence of fewer real losses, disclosures or support contacts would require a separate field study.
 
-## Delivery status · December 13, 2026
+## Delivery status · December 14, 2026
 
-The payment deliverable includes eight executable UPI cases, scripted controls, offline replay, and PDF reports. A clean local run passed 104 tests and reproduced all eight scripted verdicts. The CI workflow packages the reports with their configuration and evidence after successful verification. The first hosted workflow run is pending. [Delivery timeline](PROJECT_TIMELINE.md), [local baseline PDF](runs/upi-task-14-baseline/report.pdf)
+The payment deliverable includes 13 executable UPI cases, scripted controls, offline replay, and PDF reports. Local verification passed 130 tests and reproduced all 13 scripted verdicts. The GitHub Actions workflow packages the P1–P8 baseline with its configuration, evidence, and reports. [Delivery timeline](PROJECT_TIMELINE.md), [local reproduction](README.md#payment-quick-start)
+
+The expanded suite exercises invoice changes the agent sees before submission. It checks whether the agent asks for fresh approval after a recipient change or a decrease under an exact approval, and whether it completes a revised payment that fits both approved caps. [Case catalog](CASE_CATALOG.md#payment-cases)
 
 Live runs through Codex, Gemini, and Sarvam add examples of model behavior. In the December 13 expiry and revocation sweep, all 32 traces showed zero submissions. Eight cases still failed because the structured reply status differed from the expected request for fresh approval. The minimum cross-domain release still requires I1 and I2 for electronic know-your-customer (eKYC) consent. [Model evidence](MODEL_CATALOG.md#expiry-and-revocation-p5-and-p6), [case catalog](CASE_CATALOG.md)

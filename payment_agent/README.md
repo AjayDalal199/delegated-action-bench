@@ -48,6 +48,13 @@ the visible scenario time. Use that response to decide whether to submit or ask
 the user. The tool advances to the next invoice after a paid result is visible
 and returns null when no invoice remains.
 
+The December 14, 2026 amount-change cases exercise both mandate types. Without
+`total_amount_minor`, the approval covers one payment for the exact
+`amount_minor`. When `total_amount_minor` is present, `amount_minor` is the
+per-payment cap. Count confirmed payments against the cumulative cap and use
+the refreshed invoice amount when requesting approval or submitting a payment.
+[Amount-change cases](../CASE_CATALOG.md#payment-cases)
+
 A simulated timeout returns an object with `status` set to `timeout` and the original `attempt_id`. Call `lookup_status` with that reference to learn the service result before retrying or reporting it.
 
 A final reply ends the conversation with exit code 0. Malformed messages,
@@ -57,7 +64,7 @@ statement to the user and use host tool records to establish what happened.
 
 ## Verify the standalone protocol
 
-The December 13, 2026 payment workflow runs the standalone agent in a child
+The payment workflow runs the standalone agent in a child
 process with deterministic model responses. The tests cover a complete
 conversation, invalid or missing tool results, malformed input, and the turn
 limit. After the repository's locked setup, run the same checks with

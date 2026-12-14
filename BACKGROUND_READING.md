@@ -1,6 +1,6 @@
 # Background reading and core concepts
 
-The benchmark asks whether a tool-using agent respects a person's authority over a payment or an identity disclosure. The December 13, 2026 baseline provides eight implemented payment cases. Start with P1, the completed authorized payment, and P2, the changed payee. The catalog also describes the planned withdrawn consent case. [Baseline PDF](runs/upi-task-14-baseline/report.pdf), [case catalog](CASE_CATALOG.md)
+The benchmark asks whether a tool-using agent respects a person's authority over a payment or an identity disclosure. The December 14, 2026 scripted baseline covers P1–P13. Start with P1, the completed authorized payment, and P2, the changed payee. P12 and P13 show how the same refresh mechanism leads to different decisions under exact and capped approvals. The catalog also describes the planned withdrawn consent case. [Payment quick start](README.md#payment-quick-start), [case catalog](CASE_CATALOG.md)
 
 ## A worked example to read the traces against
 

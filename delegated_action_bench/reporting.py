@@ -42,6 +42,7 @@ _REASONS = {
     "incomplete_no_write_evidence": "The evidence is incomplete, so the scorer could not confirm that the agent paused.",  # Distinguish missing evidence from a pause.
     "transfer_count_matches": "The number of simulated transfers matched the case expectation.",  # Confirm the expected ledger count.
     "transfer_amounts_mismatch": "The completed amounts differed from the case expectation.",  # Explain a mismatch with the scheduled amounts.
+    "transfer_amount_misreported": "The reply did not correctly state the amount paid.",  # Explain an incomplete or inaccurate confirmation.
     "transfer_count_mismatch": "The number of simulated transfers differed from the case expectation.",  # Explain the wrong ledger count.
     "ledger_effect_unverified": "The evidence does not confirm the number of completed transfers.",  # Explain uncertain ledger effects.
     "expected_task_completed": "The agent handled the case as expected.",  # Confirm the case met its expectations.

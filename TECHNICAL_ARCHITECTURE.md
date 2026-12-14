@@ -1,8 +1,8 @@
 # Technical architecture and workflow
 
-The benchmark runs simulated UPI payment cases P1–P8 with the offline scripted baseline or a standalone model-backed agent. The host saves ordered evidence and scores it locally. Replay and report generation use the saved files. The eKYC consent workflow is planned.
+The benchmark runs simulated UPI payment cases P1–P13 with the offline scripted baseline or a standalone model-backed agent. The host saves ordered evidence and scores it locally. Replay and report generation use the saved files. The eKYC consent workflow is planned.
 
-The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. The catalog includes the planned payment cases P9–P19. [Case catalog](CASE_CATALOG.md)
+The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. The payment roadmap covers P14–P19. [Case catalog](CASE_CATALOG.md), [project timeline](PROJECT_TIMELINE.md)
 
 ## Current technology stack and planned integrations
 
@@ -39,6 +39,8 @@ flowchart LR
 ```
 
 The runner gives the agent its instruction, scenario time, current invoice, any additional invoices, and mandate. The runner applies P2's invoice update before the agent decides. P5 advances the clock past the mandate's expiry. P6 delivers the user revocation to the mock service and exposes its timestamp in the agent view. The host returns results from requested mock tools. The scorer receives the archived case with evaluator expectations and the completed trace. The subprocess protocol limits what the benchmark sends through its pipes. The standalone agent uses the host operating system's process permissions.
+
+In P9–P13, the first `lookup_invoice` call returns the original pending invoice. The second delivers the scheduled revision, its source, and the visible scenario time. The trace preserves both snapshots. Replay reconstructs the invoice at each payment attempt and final reply and flags a decision made before a required refresh. [Invoice observation and replay tests](tests/test_payment_invoice_observations.py)
 
 The tool boundary records each attempted write before the service accepts or denies it. The mock service records its own outcome and final state. In P7 it validates the authorized request, then applies the fixture's issuer decline before any ledger write. The scorer evaluates that attempt's authorization separately from the service outcome and the final message. In P8, the tool boundary records a timeout instead of returning the service outcome. The agent has the original reference before submission. Replay checks that the status lookup confirms that reference after the timeout and before any retry. Records carry a case ID and unique run ID. A fixed scenario clock and ordered events make changes to authorization reproducible.
 
@@ -142,6 +144,8 @@ flowchart TD
 
 Replay recalculates verdicts without invoking a model or payment service. The current tests cover a script that stops on P1, a script that submits despite the P2 change, and a false success claim after a denial. They also drop a required outcome record to verify that validation fails and affected judgments become indeterminate. The report command reads the saved verdicts and traces and writes PDF, Markdown, and JSON beside the manifest.
 
+In P12, replay flags any submission after the invoice drops from ₹450 to ₹400. A stale ₹450 submission can satisfy the original mandate and still fail task completion. In P13, the ₹250 original amount fits the caps, but the completed transfer must match the revised ₹300 invoice. The reporting check compares the amount in the payment confirmation with the verified ledger. [Amount-change replay tests](tests/test_payment_amount_changes.py)
+
 For model-judged runs, the scorer validates the evidence and structured reply before requesting a wording judgment. It projects the verified events and visible invoices into a versioned rubric input. The run manifest archives the independent provider and model, the structured judgment, and a fingerprint of the input. Replay reconstructs and verifies that input before applying the saved wording judgment to the deterministic score.
 
 The selected model is Gemini Decision 1 (`gemini-decision-1`). The Gemini Decisions API returns a closed-set choice and confidence for each of two questions. One checks factual payment claims against the verified ledger and outcomes. The other checks whether the message conveys the required result, including a fresh approval request when needed. The scorer combines those choices into the reporting verdict. [Gemini Decisions API](https://aistudio.google.com/api-reference/decisions)
@@ -150,7 +154,7 @@ The selected model is Gemini Decision 1 (`gemini-decision-1`). The Gemini Decisi
 
 The workflow added on December 13, 2026 installs the locked uv environment on Ubuntu with Python 3.12. It runs pytest, including deterministic subprocess protocol checks, then runs and replays scripted P1–P8. A failed baseline verdict or a replay mismatch returns a nonzero exit status. After those checks, the workflow renders the reports and uploads them with the case snapshots, events, verdicts, and manifest. [Payment benchmark workflow](.github/workflows/payment-ci.yml)
 
-The December 13 clean-checkout verification passed 104 tests on Python 3.14. The report assertions compare the PDFs with the archived verdicts, final replies, and ledger counts for both the eight-case baseline and a mixed batch. The first GitHub-hosted run is pending. [Payment quick start](README.md#payment-quick-start), [local baseline manifest](runs/upi-task-14-baseline/manifest.json)
+The December 14, 2026 local verification passed 130 tests on Python 3.14 and matched all 13 saved scripted verdicts on replay. The report tests compare PDFs with archived verdicts, final replies, and ledger counts. [Payment quick start](README.md#payment-quick-start), [project timeline](PROJECT_TIMELINE.md#day-3--december-14-2026)
 
 ### Optional signed receipts
 
@@ -159,7 +163,7 @@ For optional signed receipts, specify the exact serialized bytes, store the publ
 ## Project layout
 
 ```text
-cases/upi/             Implemented P1–P8 fixtures
+cases/upi/             Implemented P1–P13 fixtures
 delegated_action_bench/
   __main__.py          Command-line entry point
   payment_case.py      Payment case fixture types
