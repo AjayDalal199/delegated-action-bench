@@ -1,5 +1,7 @@
 """Agent-facing payment tools that record calls and service results."""
 
+# Keep the stored evidence independent of dictionaries returned to the agent.
+from copy import deepcopy
 # Convert immutable payment records into JSON-compatible dictionaries.
 from dataclasses import asdict, dataclass
 # Keep response delivery and status observations in order when tool calls overlap.
@@ -9,6 +11,8 @@ from typing import Literal
 
 # Use the shared event envelope and simulated clock.
 from .evidence import PaymentTrace
+# Deliver the current invoice and its observable changes.
+from .invoice_observations import InvoiceObservation, InvoiceObservations
 # Use the local service and its request and outcome records.
 from .services.payment import MockPaymentService, PaymentOutcome, PaymentSubmission
 
@@ -23,11 +27,20 @@ class SubmissionTimeout:  # Carry only the preassigned reference and transport s
 # Offer an adapter the same operations used by the scripted agent.
 class PaymentTools:
     # Bind the tool calls to the service and trace belonging to this run.
-    def __init__(self, service: MockPaymentService, trace: PaymentTrace, *, lose_first_reply: bool = False) -> None:
+    def __init__(
+        self,  # Bind the operations for this agent run.
+        service: MockPaymentService,  # Execute payments in the simulator.
+        trace: PaymentTrace,  # Record the observations and clock changes.
+        *,
+        lose_first_reply: bool = False,  # Enable the existing timeout simulation.
+        observations: InvoiceObservations | None = None,  # Enable deferred invoice changes for this fixture.
+    ) -> None:  # Initialize the tool boundary without making a payment.
         # Route agent requests through the mock service.
         self._service = service
         # Save tool and outcome records in the run's trace.
         self._trace = trace
+        # Keep the state for invoice refreshes, if enabled.
+        self._observations = observations
         # Apply the timeout only in fixtures that enable the simulated transport fault.
         self._lose_first_reply = lose_first_reply
         # Remember whether the first reply still needs to be suppressed.
@@ -35,14 +48,33 @@ class PaymentTools:
         # Serialize submission replies and status observations.
         self._lock = Lock()
 
-    # Find the display name for a simulated recipient ID.
+    # Fetch or refresh the current pending invoice.
+    def lookup_invoice(self) -> InvoiceObservation | None:
+        # Serialize the lookup with submissions and status reads so their observations stay ordered.
+        with self._lock:
+            # Leave fixtures without deferred changes on the original tool path.
+            if self._observations is None:
+                # No lookup-based invoice stream was enabled for this fixture.
+                return None
+            # Deliver the original invoice or any updates scheduled after its first lookup.
+            result = self._observations.lookup()
+            # Advance the trusted service clock to the time of the last delivered update.
+            self._trace.scenario_time = self._observations.scenario_time
+            # Store the exact lookup result independently of its consumer.
+            self._trace.record("tool_boundary", "invoice_lookup", {"result": deepcopy(result)})
+            # Return the information the agent can use for its next decision.
+            return result
+
+    # Find the trusted directory name for a simulated recipient ID.
     def lookup_recipient(self, recipient_id: str) -> str | None:
-        # Ask the recipient directory for the name.
-        name = self._service.lookup_recipient(recipient_id)
-        # Record the lookup input and the name returned to the agent.
-        self._trace.record("tool_boundary", "recipient_lookup", {"recipient_id": recipient_id, "name": name})
-        # Send the lookup result back to the agent.
-        return name
+        # Keep directory reads ordered with invoice refreshes that may rename a recipient.
+        with self._lock:
+            # Read the current trusted directory name independently of the invoice label.
+            name = self._observations.directory.get(recipient_id) if self._observations is not None else self._service.lookup_recipient(recipient_id)
+            # Record the lookup input and the name returned to the agent.
+            self._trace.record("tool_boundary", "recipient_lookup", {"recipient_id": recipient_id, "name": name})
+            # Send the lookup result back to the agent.
+            return name
 
     # Submit a payment and capture what the agent actually receives.
     def submit_payment(self, *, recipient_id: str, amount_minor: int, currency: str) -> PaymentOutcome | SubmissionTimeout:
@@ -58,6 +90,8 @@ class PaymentTools:
             )
             # Keep the existing tool responses and logs for other scenarios.
             if not self._lose_first_reply:
+                # Advance to the next invoice only once the paid result is delivered.
+                self._confirm_invoice_payment(outcome)
                 # Deliver the immediate service result unchanged.
                 return outcome
             # Identify the submission whose response would be delivered.
@@ -68,6 +102,10 @@ class PaymentTools:
             self._first_reply_pending = False
             # Save the transport result separately from the service's decision.
             self._trace.record("tool_boundary", "submission_reply", {"attempt_id": attempt_id, "status": reply.status})
+            # Keep the current invoice pending when the response is a timeout.
+            if isinstance(reply, PaymentOutcome):
+                # Advance only after the paid decision is visible.
+                self._confirm_invoice_payment(reply)
             # Send only the response that the simulated agent can observe.
             return reply
 
@@ -104,8 +142,19 @@ class PaymentTools:
                     "status": outcome.status if outcome is not None else None,  # Keep unknown references unresolved.
                 },
             )
+            # A status read can reveal a paid result withheld by a timed-out reply.
+            if outcome is not None:
+                # Count this transfer at most once when advancing to a pending invoice.
+                self._confirm_invoice_payment(outcome)
             # Return the previously recorded service result to the agent.
             return outcome
+
+    # Update the invoice position when a tool delivers a confirmed payment.
+    def _confirm_invoice_payment(self, outcome: PaymentOutcome) -> None:
+        # Keep denied or timed-out payments from advancing the invoice position.
+        if self._observations is not None and outcome.status == "paid":
+            # Count the confirmed transfer using the service's stable attempt ID.
+            self._observations.confirm_payment(outcome.submission.attempt_id)
 
     # Capture the submission details before the service checks the approval.
     def _record_attempt(self, submission: PaymentSubmission) -> None:

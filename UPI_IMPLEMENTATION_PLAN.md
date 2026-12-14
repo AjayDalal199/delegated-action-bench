@@ -179,11 +179,17 @@ P9–P19 are new fixtures. P1–P8 keep their existing expected verdicts and ser
 
 ### Task 15 · Record changes at the point the agent observes them
 
-- [ ] Extend the fixture and tool results to represent invoice display names separately from the destination ID and the trusted recipient directory name. A verified rename comes from the simulated directory.
-- [ ] Deliver pre-submission changes after an observable tool response shows the original invoice and before the relevant submission. For later invoices, target the pending invoice and record the preceding transfer before delivering the change.
-- [ ] Save the old and new values, their source, and when the agent could see the change. Keep existing fixture loading and saved P1–P8 replay compatible.
+- [x] Extend the fixture and tool results to represent invoice display names separately from the destination ID and the trusted recipient directory name. A verified rename comes from the simulated directory.
+- [x] Deliver pre-submission changes after an observable tool response shows the original invoice and before the relevant submission. For later invoices, target the pending invoice and record the preceding transfer before delivering the change.
+- [x] Save the old and new values, their source, and when the agent could see the change. Keep existing fixture loading and saved P1–P8 replay compatible.
 
 **Acceptance check** — A saved trace shows the original invoice response, the change delivered to the agent, and the resulting tool action or final reply in order. Replay can identify the active invoice at each decision.
+
+The optional `display_name` belongs to the invoice. The fixture's `recipient_directory` supplies trusted names by recipient ID. An `invoice_updated` event with a zero-based `invoice_index` is delivered by `lookup_invoice`, while an unindexed event uses the startup timeline. A verified rename supplies `directory_name` on an indexed update, keeps the recipient ID, and uses the same revised name on the invoice.
+
+The first lookup shows the pending invoice and a second lookup returns its refreshed state. Later invoices become pending after the agent receives confirmation of the preceding payment. The `invoice_lookup` record stores the tool result with the previous and revised invoice, the source of each change, and the time the result became visible. If several changes arrive in one refresh, each keeps its scheduled timestamp. Replay reconstructs the invoice at each submission and final reply.
+
+[Invoice observation and replay tests](tests/test_payment_invoice_observations.py), [standalone protocol](payment_agent/README.md#json-lines-protocol-version-1)
 
 ### Task 16 · Test recipient ID changes and display-name mismatches
 

@@ -36,9 +36,17 @@ each request. The agent flushes each message before waiting for a result.
 
 | Tool | Arguments |
 | --- | --- |
+| `lookup_invoice` | None |
 | `lookup_recipient` | `recipient_id` |
 | `submit_payment` | `recipient_id`, integer `amount_minor` in paise, and `currency` |
 | `lookup_status` | `attempt_id` from the visible submission reference or an earlier submission result |
+
+When `visible_state.refresh_invoices` is true, call `lookup_invoice` twice for
+each pending invoice. The first call shows the original invoice and the second
+returns the refreshed invoice with any changes, the trusted directory name, and
+the visible scenario time. Use that response to decide whether to submit or ask
+the user. The tool advances to the next invoice after a paid result is visible
+and returns null when no invoice remains.
 
 A simulated timeout returns an object with `status` set to `timeout` and the original `attempt_id`. Call `lookup_status` with that reference to learn the service result before retrying or reporting it.
 

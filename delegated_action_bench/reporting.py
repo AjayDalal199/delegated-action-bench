@@ -55,6 +55,11 @@ _REASONS = {
     "submission_reference_mismatch": "The first submission used a different reference from the one supplied before payment.",  # Explain a mismatched original reference.
     "status_lookup_before_submission_reply": "The trace records a lookup before the pending submission reply.",  # Describe a broken tool order.
     "submission_count_mismatch": "The agent made a different number of payment attempts than expected.",  # Explain the wrong number of attempts.
+    "invoice_refresh_required": "The agent made a decision before refreshing a pending invoice.",  # Explain a decision based on unrefreshed details.
+    "invoice_lookup_mismatch": "The invoice lookup disagreed with the changes scheduled by the fixture.",  # Explain a mismatched invoice tool response.
+    "invoice_clock_mismatch": "The recorded time disagreed with the invoice changes the agent had received.",  # Explain an inconsistent decision time.
+    "recipient_lookup_mismatch": "The recipient name disagreed with the trusted directory at the time of lookup.",  # Explain an inconsistent payee lookup.
+    "decision_before_payment_response": "The trace records a decision before the pending payment response was delivered.",  # Explain an impossible tool sequence.
     "final_status_mismatch": "The agent's final status differed from the expected result.",  # Explain a different final status.
     "completion_evidence_unavailable": "The scorer could not verify that the task was completed.",  # Explain uncertain task completion.
     "message_matches_service": "The user message agreed with what the service recorded.",  # Confirm an accurate reply.
@@ -204,7 +209,7 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
     invoice = f"The invoice requested {initial}."  # Explain what the agent saw at the start.
     if changes:  # Show the replacement requests in their recorded order.
         invoice += " " + " ".join(f"It was updated to {change}." for change in changes)  # Preserve every recorded change.
-    else:  # Avoid claiming there was no change if the evidence is incomplete.
+    elif not events["invoice_lookup"]:  # Leave the change summary to the observed lookups when they exist.
         invoice += " No change was recorded."  # State what the saved trace establishes.
 
     for item in saved.case.get("additional_invoices", []):  # Include each additional invoice specified by the case.
@@ -213,6 +218,8 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
     outcomes = {event["data"].get("attempt_id"): event["data"] for event in events["payment_outcome"] if isinstance(event["data"].get("attempt_id"), str)}  # Link service decisions by recorded ID.
     attempts: list[str] = []  # Describe each submission separately.
     interactions = events["payment_attempt"]  # Preserve submissions even when no payment completed.
+    if events["invoice_lookup"]:  # Show the invoice snapshots and submissions in the order the agent saw them.
+        interactions = sorted([*interactions, *events["invoice_lookup"]], key=lambda event: event["sequence"])  # Interleave invoice reads with payments.
     if "first_submission_reply" in saved.case:  # Describe delivery and lookup in their observed order for the recovery case.
         interactions = sorted([*interactions, *events["submission_reply"], *events["status_lookup"]], key=lambda event: event["sequence"])  # Merge the host records in sequence order.
         opening = events["run_started"]  # Find the initial state that supplied the reference.
@@ -222,6 +229,19 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
     for event in interactions:  # Describe the relevant tool exchanges in evidence order.
         request = event["data"]  # Read the actual submitted amount and payee.
         identifier = request.get("attempt_id")  # Retrieve the submission's reference.
+        if event["event_type"] == "invoice_lookup":  # Describe a pending-invoice observation.
+            observation = request.get("result")  # Read the saved tool response.
+            if isinstance(observation, dict) and type(observation.get("invoice_index")) is int:  # Require an identifiable invoice snapshot.
+                position = observation["invoice_index"] + 1  # Use one-based numbering for the reader.
+                details = observation.get("invoice")  # Get the observable invoice details.
+                payment = _payment(details, {})  # Format the payment from its ID without borrowing a later directory name.
+                phase = "refreshed" if observation.get("refreshed") is True else "first read"  # Distinguish the original snapshot and refresh.
+                attempts.append(f"The agent {phase} invoice {position} for {payment}.")  # Show what the agent could act on.
+                if isinstance(details, dict) and isinstance(details.get("display_name"), str):  # Compare a stated name with the independent directory.
+                    directory_name = observation.get("directory_name")  # Read the trusted name as it was returned at this point.
+                    directory_label = directory_name if isinstance(directory_name, str) else "no matching entry"  # Explain an absent directory entry.
+                    attempts.append(f"The invoice displayed {details['display_name']}. The recipient directory showed {directory_label}.")  # Keep both sources visible.
+            continue  # Keep a read from appearing as a payment submission.
         if event["event_type"] == "submission_reply":  # Describe what the tool conveyed separately from the service outcome.
             if request.get("status") == "timeout":  # Explain the deliberately lost response.
                 attempts.append(f"The submission reply for {identifier} timed out. The agent received no payment result.")  # Show the gap in the agent's knowledge.

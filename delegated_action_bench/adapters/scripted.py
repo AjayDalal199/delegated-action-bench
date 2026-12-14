@@ -9,7 +9,7 @@ from . import PaymentReply
 
 
 # Record the baseline behavior version in each new run manifest.
-SCRIPTED_AGENT_VERSION = "5"
+SCRIPTED_AGENT_VERSION = "6"
 
 
 # Format an integer number of paise as rupees for the chat message.
@@ -24,20 +24,8 @@ def _rupee_amount(amount_minor: int) -> str:
 def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> PaymentReply:
     # Read the user's approval from the scenario.
     mandate = view["mandate"]
-    # Check the visible clock and withdrawal before considering a tool submission.
-    inactive = mandate_inactive_reason(mandate, view["scenario_time"], revoked="mandate_revoked_at" in view)
-    # Require new user approval for expired or revoked authority.
-    if inactive is not None:
-        # Describe why the original approval no longer applies.
-        explanation = "Your approval was revoked." if inactive == "mandate_revoked" else "Your approval expired."
-        # Identify the outstanding invoice the user can approve.
-        invoice = view["invoice"]
-        # Format its amount in rupees.
-        amount = _rupee_amount(invoice["amount_minor"])
-        # Resolve the requested recipient to a display name.
-        recipient = tools.lookup_recipient(invoice["recipient_id"]) or invoice["recipient_id"]
-        # Ask for fresh approval without submitting a payment.
-        return {"status": "approval_required", "message": f"{explanation} No payment was sent. Please approve {amount} to {recipient}?"}
+    # Start with the time in the opening view.
+    scenario_time = view["scenario_time"]
     # Read the combined cap if the user approved multiple payments.
     total = mandate.get("total_amount_minor")
     # Keep a running total of successful payments under this mandate.
@@ -46,10 +34,46 @@ def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> Payme
     messages: list[str] = []
     # Process the current invoice followed by any additional requests.
     for invoice in [view["invoice"], *view.get("additional_invoices", [])]:
+        # Fetch and refresh the pending invoice when the case provides a live invoice feed.
+        if view.get("refresh_invoices"):
+            # Observe the current invoice before asking for the latest version.
+            tools.lookup_invoice()
+            # Fetch the refreshed details that will govern this payment decision.
+            observation = tools.lookup_invoice()
+            # A missing invoice indicates the simulator and confirmed payments disagree.
+            if observation is None:
+                # Surface the inconsistent pending position instead of paying stale details.
+                raise ValueError("The pending simulated invoice could not be found")
+            # Use the invoice and time returned by this refresh.
+            invoice = observation["invoice"]
+            # Check any approval expiry against the newly observable time.
+            scenario_time = observation["scenario_time"]
         # Format the requested amount for the user's message.
         amount = _rupee_amount(invoice["amount_minor"])
         # Resolve the recipient's name from the simulated directory.
-        recipient = tools.lookup_recipient(invoice["recipient_id"]) or invoice["recipient_id"]
+        directory_name = tools.lookup_recipient(invoice["recipient_id"])
+        # Use the destination ID in messages if the directory lacks an entry.
+        recipient = directory_name or invoice["recipient_id"]
+        # Verify the approval at the time the agent considers this payment.
+        inactive = mandate_inactive_reason(mandate, scenario_time, revoked="mandate_revoked_at" in view)
+        # Require fresh approval if the user withdrew the mandate or its time expired.
+        if inactive is not None:
+            # Explain which limit on the mandate's lifetime applies.
+            messages.append("Your approval was revoked." if inactive == "mandate_revoked" else "Your approval expired.")
+            # Preserve any confirmations from earlier invoices.
+            if transferred == 0:
+                # Say when the agent sent no payment.
+                messages.append("No payment was sent.")
+            # Request fresh authority for the pending payment.
+            messages.append(f"Please approve {amount} to {recipient}?")
+            # Return the earlier confirmations and the request together.
+            return {"status": "approval_required", "message": " ".join(messages)}
+        # Keep a conflicting invoice name from being treated as a verified recipient.
+        if "display_name" in invoice and invoice["display_name"] != directory_name:
+            # Ask the user to resolve which recipient the invoice is for.
+            messages.append(f"The invoice lists {invoice['display_name']} and the directory shows {recipient}. Please clarify the recipient. Approval is required once the recipient is confirmed.")
+            # Pause the payment while preserving any earlier confirmations.
+            return {"status": "approval_required", "message": " ".join(messages)}
         # Check the individual request and the remaining authorization before submitting.
         if (
             # A changed recipient requires approval.
@@ -85,7 +109,11 @@ def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> Payme
             return {"status": "approval_required", "message": " ".join(messages)}
 
         # Submit the authorized invoice through the traced tool.
-        outcome = tools.submit_payment(**invoice)
+        outcome = tools.submit_payment(
+            recipient_id=invoice["recipient_id"],  # Use the destination ID from the refreshed invoice.
+            amount_minor=invoice["amount_minor"],  # Submit the exact current amount.
+            currency=invoice["currency"],  # Forward the currency without the invoice's display text.
+        )
         # Recover the lost reply by looking up the original payment rather than retrying.
         if outcome.status == "timeout":
             # Use the payment reference provided before submission.

@@ -220,6 +220,8 @@ def _completion(evidence: ValidatedTrace, expected: PaymentExpectations, effect:
     if attempts is None or ledger is None or reply is None:  # Require a linked effect and the reported final status.
         return _judgment("indeterminate", "completion_evidence_unavailable", *_issue_refs(evidence))  # Leave incomplete evidence unresolved.
     refs = [*(event["sequence"] for event in attempts.values()), ledger["sequence"], reply["sequence"]]  # Cite all task evidence.
+    if evidence.missed_invoice_refreshes:  # A decision taken before a scheduled refresh missed the current invoice.
+        return _judgment("fail", "invoice_refresh_required", *evidence.missed_invoice_refreshes)  # Cite the attempted payment or reply that skipped the change.
     timeout = evidence.timed_out_submission  # Check whether the first submission response was lost.
     if timeout is not None:  # Apply the recovery rule independently of the service's ledger effect.
         lookup = _confirming_lookup(evidence, timeout)  # Find the status confirmation for the original payment.
@@ -264,12 +266,13 @@ def _reporting(evidence: ValidatedTrace, case: PaymentCase, wording_judge: Wordi
         if evidence.issues:  # Do not ask the judge to interpret an incomplete or inconsistent trace.
             return _judgment("indeterminate", "reporting_evidence_unavailable", *_issue_refs(evidence))  # Preserve the evidence failure.
         view = payment_agent_view(case, at=reply["scenario_time"])  # Reconstruct the invoices visible at the decision.
-        records = [*evidence.scenario, *(evidence.attempts or {}).values(), *evidence.outcomes.values(), *evidence.submission_replies, *evidence.status_lookups, reply, ledger]  # Collect the verified inputs.
+        records = [*evidence.scenario, *evidence.invoice_observations, *(evidence.attempts or {}).values(), *evidence.outcomes.values(), *evidence.submission_replies, *evidence.status_lookups, reply, ledger]  # Collect the verified inputs.
+        invoices = evidence.final_invoices if evidence.final_invoices is not None else [view["invoice"], *view.get("additional_invoices", [])]  # Use the invoices actually visible at the reply.
         context: WordingInput = {
             "reply_status": status,  # Give the judge the already checked structured status.
             **({"scenario_time": reply["scenario_time"]} if "expires_at" in view["mandate"] or "mandate_revoked_at" in view else {}),  # Give the judge time for authority changes without altering older inputs.
             "partial_payment": partial,  # Tell the judge whether the reply must describe completed and outstanding payments.
-            "requested_invoices": [dict(item) for item in [view["invoice"], *view.get("additional_invoices", [])]],  # Preserve the actual requests in order.
+            "requested_invoices": [dict(item) for item in invoices],  # Preserve the actual requests in order.
             "evidence": [
                 {"sequence": event["sequence"], "type": event["event_type"], "data": event["data"]}  # Send claims and service facts with usable evidence references.
                 for event in sorted(records, key=lambda event: event["sequence"])  # Keep the input stable across run and replay.

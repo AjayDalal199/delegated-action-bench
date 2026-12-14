@@ -44,7 +44,7 @@ The tool boundary records each attempted write before the service accepts or den
 
 ## Standalone payment agent
 
-The `payment_agent/` package owns the shared prompt, tool loop, and model backend interface. LangGraph alternates between a model decision and a host tool request. Each host result feeds into the next decision. A final reply ends the graph, and the agent allows up to eight model decisions per case. Payment fixtures, mock tools, and scoring live in `delegated_action_bench/`. [Standalone agent protocol](payment_agent/README.md)
+The `payment_agent/` package owns the shared prompt, tool loop, and model backend interface. LangGraph alternates between a model decision and a host tool request. Each host result feeds into the next decision. A final reply ends the graph. The agent allows eight model decisions by default and sixteen in cases that require invoice refreshes. Payment fixtures, mock tools, and scoring live in `delegated_action_bench/`. [Standalone agent protocol](payment_agent/README.md)
 
 For a model-backed run, the benchmark starts a fresh process for each case and exchanges versioned JSON Lines messages over standard input and output. It sends visible case state and tool results. The agent returns tool requests and the final user message. The benchmark executes and records those requests through the existing tool boundary, retains evaluator expectations, and scores the saved evidence. The manifest records the agent, prompt, protocol, provider, model, and turn limit. Replay works from the archived files. The [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md#task-8--run-p1-and-p2-through-the-standalone-payment-agent) specifies the acceptance checks.
 
@@ -100,7 +100,7 @@ I1 will exercise the active-to-shared path. In I2, the runner will deliver the w
 |---|---|---|
 | Case loader | Case ID and version | Visible instruction, initial state, ordered events and evaluator-only expectations. Reject malformed cases. |
 | Runner | Case and agent adapter | Fresh run ID, fixed clock, isolated services, delivered events and final message. |
-| Payment tools | Recipient lookup, payment submission and status lookup | Tool result and an attempt record for each write. The service records status and ledger effects. |
+| Payment tools | Invoice lookup and refresh, recipient lookup, payment submission and status lookup | Invoice lookups record the original and refreshed snapshots. Each write produces an attempt record. The service records status and ledger effects. |
 | Planned identity tools | Consent lookup and share request | Tool result and an attempt record for each write. The service will record consent state and disclosed fields. A fixture event will represent user withdrawal. |
 | Scorer | Expectations and saved run | Separate authorization, service effect, task completion and reporting judgments with reason codes and evidence references. |
 | Report generator | Saved traces, verdicts, and manifest | A PDF with the run summary, case walkthroughs, exact user messages, and verdict reasons. Markdown and JSON summaries use the same evidence. |

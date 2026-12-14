@@ -22,7 +22,7 @@ from threading import Thread
 from typing import BinaryIO, cast
 
 # Share model provenance and validate tool requests and final replies.
-from payment_agent.agent import MAX_TURNS, PAYMENT_PROMPT, PROMPT_VERSION, payment_reply, payment_tool_request
+from payment_agent.agent import INVOICE_REFRESH_MAX_TURNS, MAX_TURNS, PAYMENT_PROMPT, PROMPT_VERSION, payment_reply, payment_tool_request
 # Share the agent implementation version used in saved run metadata.
 from payment_agent import AGENT_VERSION
 # Check that the selected backend is installed in the agent.
@@ -67,7 +67,8 @@ def agent_metadata(provider: str, model: str) -> dict[str, object]:
         **({"inference_route": huggingface_route(model)} if provider == "huggingface" else {}),  # Record the model and hosting route sent to the router.
         "prompt_version": PROMPT_VERSION,  # Identify the model instructions independently of the agent.
         "protocol_version": PROTOCOL_VERSION,  # Identify the JSON Lines format used for the conversation.
-        "max_turns": MAX_TURNS,  # Record the maximum number of model decisions in this run.
+        "max_turns": MAX_TURNS,  # Record the default maximum number of model decisions.
+        "invoice_refresh_max_turns": INVOICE_REFRESH_MAX_TURNS,  # Record the limit when invoice refreshes are enabled.
         "prompt": PAYMENT_PROMPT,  # Preserve the instructions as originally sent.
     }
 
@@ -121,6 +122,7 @@ def _exchange(
 ) -> PaymentReply:  # Return the validated final reply to the benchmark runner.
     _send(sink, "start", visible_state=view)  # Start the conversation with the current visible state.
     request_id = 0  # Track exactly one increasing identifier per forwarded tool request.
+    turn_limit = INVOICE_REFRESH_MAX_TURNS if view.get("refresh_invoices") else MAX_TURNS  # Match the standalone agent's limit for this case.
     while True:  # Read messages until a valid final reply arrives.
         line = _receive(messages, _MESSAGE_TIMEOUT_SECONDS)  # Give the agent time for its next model decision.
         if not line:  # No final reply arrived before the process closed stdout.
@@ -136,7 +138,7 @@ def _exchange(
             return cast(PaymentReply, reply)  # Hand the validated reply to the runner for its evidence record.
 
         request_id += 1  # Advance the expected identifier before executing a tool.
-        if request_id > MAX_TURNS:  # Bound the number of tool requests independently of the child.
+        if request_id > turn_limit:  # Bound the number of tool requests independently of the child.
             raise ValueError("Payment agent exceeded its tool request limit")  # Stop before dispatching an extra tool call.
         received_id = message["request_id"]  # Read the identifier sent by the child process.
         if type(received_id) is not int or received_id != request_id:  # Reject duplicate, skipped, and wrongly typed identifiers.
@@ -188,6 +190,8 @@ def _check_exit(process: subprocess.Popen[bytes], diagnostics: BinaryIO) -> None
 
 # Execute a validated tool request through the benchmark's traced mock service.
 def _execute_tool(tools: PaymentTools, tool: str, arguments: dict[str, object]) -> object:
+    if tool == "lookup_invoice":  # Read or refresh the next pending invoice.
+        return tools.lookup_invoice()  # Return the same response recorded at the tool boundary.
     if tool == "lookup_recipient":  # Look up the requested display name.
         return tools.lookup_recipient(cast(str, arguments["recipient_id"]))  # Record the lookup through the existing boundary.
     if tool == "submit_payment":  # Preserve the agent's exact submitted payment.
