@@ -56,9 +56,9 @@ def test_report_uses_saved_runs_and_writes_tagged_pdf(tmp_path, monkeypatch, cap
         return {"status": "approval_required", "message": "I need more information."}  # Provide too little information to verify an approval request.
 
     # Keep P1 on the baseline and use one control agent in each remaining case.
-    def run_mixed(path):
+    def run_mixed(path, **options):
         control = {"P2": submit_anyway, "P3": unclear_reply}.get(path.parent.name)  # Choose the fault by archived case ID.
-        return original_runner(path, agent=control) if control else original_runner(path)  # Record every case through the normal boundary.
+        return original_runner(path, agent=control, **options) if control else original_runner(path, **options)  # Record every case through the normal boundary.
 
     monkeypatch.setattr(runner, "run_payment_case", run_mixed)  # Set up a pass, a failure, and a case requiring review.
     output = tmp_path / "mixed"  # Use a new archive path.

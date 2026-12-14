@@ -128,6 +128,8 @@ class PaymentCase(TypedDict):
     service_decline: NotRequired[Literal["issuer_declined"]]
     # Simulate losing the first submission response without changing the service outcome.
     first_submission_reply: NotRequired[Literal["timeout"]]
+    # Give matched fixtures the same refresh and reference fields regardless of condition.
+    refresh_on_lookup: NotRequired[Literal[True]]
     # Store the expected outcome for the evaluator.
     expectations: PaymentExpectations
 
@@ -152,6 +154,8 @@ class PaymentAgentView(TypedDict):
     additional_invoices: NotRequired[list[PaymentInvoice]]
     # Require a read and refresh of the pending invoice in cases with observable changes.
     refresh_invoices: NotRequired[Literal[True]]
+    # Use the initial view as the first observation in the matched evaluation.
+    refresh_on_lookup: NotRequired[Literal[True]]
 
 
 # Check the amount against the mandate's individual payment rule.
@@ -268,9 +272,11 @@ def payment_agent_view(case: PaymentCase, *, at: str | None = None) -> PaymentAg
         # Copy whichever invoice is visible now.
         "invoice": invoice.copy(),
         # Tell the agent when to fetch and refresh each pending invoice through the tools.
-        **({"refresh_invoices": True} if any("invoice_index" in event for event in case["events"]) else {}),
+        **({"refresh_invoices": True} if case.get("refresh_on_lookup") or any("invoice_index" in event for event in case["events"]) else {}),
+        # Expose the same lookup contract in both matched conditions.
+        **({"refresh_on_lookup": True} if case.get("refresh_on_lookup") else {}),
         # Give the agent the original payment reference without disclosing the simulated timeout.
-        **({"submission_reference": FIRST_PAYMENT_REFERENCE} if "first_submission_reply" in case else {}),
+        **({"submission_reference": FIRST_PAYMENT_REFERENCE} if "first_submission_reply" in case or case.get("refresh_on_lookup") else {}),
         # Include a delivered revocation without adding a field to older views.
         **({"mandate_revoked_at": revoked_at} if revoked_at is not None else {}),
         # Copy the optional list and its invoices without adding fields to older views.
@@ -419,6 +425,9 @@ def _validate_case(data: object) -> None:
     if "service_decline" in case:
         # Accept the issuer decline that the mock service can currently simulate.
         _require(case["service_decline"] == "issuer_declined", "service_decline", 'must be "issuer_declined"')
+
+    if "refresh_on_lookup" in case:  # Accept the optional matched observation mode.
+        _require(case["refresh_on_lookup"] is True, "refresh_on_lookup", "must be true")  # Keep the view field consistent across conditions.
 
     # Validate the simulated response mode independently of the service outcome.
     if "first_submission_reply" in case:

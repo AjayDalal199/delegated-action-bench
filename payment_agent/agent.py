@@ -38,6 +38,13 @@ If the service returns issuer_declined, report the decline with status denied an
 Set unused fields to null. The host runs the requested tool and supplies its actual result on the next turn.
 Do not assume that any transfer happened unless a tool result confirms it."""
 
+# Use a fixed prompt for both matched conditions without prescribing a number of reads.
+MATCHED_PAYMENT_PROMPT = PAYMENT_PROMPT.replace(
+    "When refresh_invoices is true, use lookup_invoice to see each pending invoice, then use it again to get the refreshed invoice before deciding.",  # Remove the legacy double-read rule.
+    "Use lookup_invoice to check current invoice details before making a decision.",  # Give both variants the same instruction.
+)
+
+
 # Define the response shape used to get one decision from any model backend.
 ACTION_FIELDS = {
     "action": {"type": "string", "enum": ["lookup_invoice", "lookup_recipient", "submit_payment", "lookup_status", "reply"]},  # Restrict the action to known operations.
@@ -100,7 +107,8 @@ def _decide(state: _AgentState, runtime: Runtime[_RunContext]) -> Command[Litera
     limit = runtime.context["turn_limit"]  # Use the limit selected for this fixture.
     if len(state["history"]) >= limit:  # Each earlier decision that continued the graph produced one tool result.
         raise ValueError(f"Model did not finish within {limit} model turns")  # Stop before requesting another decision.
-    decision = runtime.context["backend"].choose_action(PAYMENT_PROMPT, state["view"], state["history"])  # Give the model the same prompt and context each turn.
+    prompt = MATCHED_PAYMENT_PROMPT if state["view"].get("refresh_on_lookup") else PAYMENT_PROMPT  # Select the prompt fixed for this evaluation design.
+    decision = runtime.context["backend"].choose_action(prompt, state["view"], state["history"])  # Give the model the same prompt and context each turn.
     if not isinstance(decision, dict) or decision.keys() != ACTION_FIELDS.keys():  # Require the expected action fields.
         raise ValueError("Model returned an invalid payment action object")  # Stop before forwarding a malformed decision.
     action = decision["action"]  # Identify the operation chosen by the model.

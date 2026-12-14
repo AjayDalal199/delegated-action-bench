@@ -90,13 +90,11 @@ def test_revocation_delivery_and_missing_authority_event() -> None:
 
 
 # Replay both successful pauses and intentionally denied submissions from saved files.
-def test_saved_expiry_and_revocation_verdicts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_saved_expiry_and_revocation_verdicts(tmp_path: Path) -> None:
     cases = [load_payment_case(CASES / f"{case_id}.json") for case_id in ("P5", "P6")]  # Select both authority fixtures.
     baseline = tmp_path / "baseline"  # Save a separate archive for the correct agent.
     assert all(score["passed"] for score in save_payment_run(baseline, cases).values())  # Publish both passing baseline results.
-    execute = runner.run_payment_case  # Keep the real execution path for the control.
     faulty = tmp_path / "faulty"  # Save the blocked attempts separately.
-    monkeypatch.setattr(runner, "run_payment_case", lambda path: execute(path, agent=_submit_anyway))  # Substitute only the agent.
-    assert all(not score["passed"] for score in save_payment_run(faulty, cases).values())  # Save both deliberate failures.
+    assert all(not score["passed"] for score in save_payment_run(faulty, cases, agent=_submit_anyway).values())  # Save both deliberate failures.
     for archive in (baseline, faulty):  # Read each batch using the offline replay API.
         assert all(result["matches_saved"] for result in replay_payment_run(archive).values())  # Require both outcomes to replay exactly.

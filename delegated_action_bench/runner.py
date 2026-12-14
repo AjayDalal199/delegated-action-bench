@@ -1,7 +1,11 @@
 """Run a local payment case against an agent and collect its evidence."""
 
+# Accept an optional callback for every recorded event.
+from collections.abc import Callable
 # Convert ledger entries to plain dictionaries for the trace.
 from dataclasses import asdict
+# Surface adapter diagnostics locally without adding them to shareable evidence.
+import sys
 # Accept a path to the selected fixture.
 from pathlib import Path
 # Give independently started runs distinct identifiers.
@@ -24,11 +28,17 @@ from .tools import PaymentTools
 
 
 # Run one fixture through its decision point and return the full ordered trace.
-def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent) -> list[RunEvent]:
+def run_payment_case(
+    path: Path,  # Load the fixture from this snapshot.
+    *,
+    agent: PaymentAgent = scripted_payment_agent,  # Run the selected adapter.
+    sink: Callable[[RunEvent], None] | None = None,  # Persist evidence as the host observes it.
+    run_id: str | None = None,  # Accept an archive-assigned execution ID.
+) -> list[RunEvent]:  # Return all events, including any terminal error and ledger.
     # Validate the fixture before starting the run.
     case = load_payment_case(path)
     # Assign an independent run ID and set the clock to the scenario start.
-    trace = PaymentTrace(case["case_id"], uuid4().hex, case["start_time"])
+    trace = PaymentTrace(case["case_id"], run_id or uuid4().hex, case["start_time"], sink)
     # Seed a new service with the initial approval and an empty ledger.
     service = MockPaymentService(
         case["initial_mandate"],  # Give the service the fixture's initial grant.
@@ -46,7 +56,7 @@ def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent
         # Keep the invoice order available for replay and reporting.
         opening_data["additional_invoices"] = [invoice.copy() for invoice in case["additional_invoices"]]
     # Record the reference that the agent knows before making the first submission.
-    if lose_reply:
+    if lose_reply or case.get("refresh_on_lookup"):
         # Use the same preassigned value as the service and agent view.
         opening_data["submission_reference"] = FIRST_PAYMENT_REFERENCE
     # Record the invoices the scenario starts with before any updates.
@@ -72,10 +82,15 @@ def run_payment_case(path: Path, *, agent: PaymentAgent = scripted_payment_agent
     observations = InvoiceObservations(case, view) if view.get("refresh_invoices") else None
     # Bind the service and invoice observations to the agent-facing tools.
     tools = PaymentTools(service, trace, lose_first_reply=lose_reply, observations=observations)
-    # Give the adapter the visible state and its payment operations.
-    reply = agent(view, tools)
-    # Save the agent's statement as evidence of what the user was told.
-    trace.record("agent", "user_message", dict(reply))
+    try:  # Catch recoverable adapter failures after recording any tool activity.
+        reply = dict(agent(view, tools))  # Materialize the response while handling adapter errors.
+    except Exception as error:  # Allow interrupts and abrupt termination to leave a durable prefix.
+        if sink is None:  # Preserve exception propagation for callers without a durable archive.
+            raise  # Let a direct caller handle the adapter failure.
+        print(f"{case['case_id']}: {error}", file=sys.stderr)  # Preserve the adapter diagnostic on the local terminal.
+        trace.record("runner", "execution_error", {"type": type(error).__name__})  # Record the error class without copying provider secrets.
+    else:  # Record a user message only when the adapter returned one.
+        trace.record("agent", "user_message", reply)  # Preserve what the user was told.
     # Independently read the completed transfers from the service.
     transfers = [asdict(transfer) for transfer in service.ledger_snapshot()]
     # Preserve a snapshot even when no payment was submitted or completed.

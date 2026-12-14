@@ -10,8 +10,6 @@ import pytest
 
 # Exercise the real command dispatcher and the runner it normally invokes.
 from delegated_action_bench import __main__ as cli, runner
-# Use the usual trace shape for a substituted runner in the failure test.
-from delegated_action_bench.evidence import RunEvent
 # Verify that replay can run without entering a payment service.
 from delegated_action_bench.services.payment import MockPaymentService
 # Identify the variables that could otherwise switch these baseline tests to a live model.
@@ -71,6 +69,7 @@ def test_replay_uses_only_archived_evidence(batch: Path, monkeypatch: pytest.Mon
     assert capsys.readouterr().out.splitlines() == [
         "P1 PASS (matches saved verdict)",  # Reproduce the original successful payment verdict.
         "P2 PASS (matches saved verdict)",  # Reproduce the original approval-request verdict.
+        "Started 2 · finished 2 · errored 0 · interrupted 0",  # Keep replay coverage separate from per-case comparisons.
     ]
 
 
@@ -111,20 +110,22 @@ def test_run_preserves_an_existing_batch(batch: Path, monkeypatch: pytest.Monkey
     assert manifest.read_bytes() == original  # Prove the earlier run was preserved.
 
 
-# Verify a failed case does not expose an incomplete batch or leave staging files.
-def test_failed_batch_is_not_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run_case = runner.run_payment_case  # Keep the genuine runner for the first case.
+# Verify a host interruption preserves the preceding case and the next execution's start.
+def test_interrupted_batch_keeps_previous_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_case = runner.run_payment_case  # Preserve the genuine runner for the first case.
 
-    # Complete P1 before forcing a recoverable command error in P2.
-    def fail_second(path: Path) -> list[RunEvent]:
-        if path.parent.name == "P2":  # Fail only after the first case has been staged.
-            raise ValueError("test failure during P2")  # Simulate a run that cannot finish this batch.
-        return run_case(path)  # Execute P1 normally so partial files really are created.
+    # Stop the host at the second execution after archiving the preceding case.
+    def fail_second(path: Path, **options: object) -> list:
+        if path.parent.name == "P2":  # Interrupt the second execution.
+            raise KeyboardInterrupt  # Simulate a host interruption outside the agent wrapper.
+        return run_case(path, **options)  # Keep the first case fully replayable.
 
-    output = tmp_path / "interrupted"  # Choose a path that should never be published.
-    monkeypatch.setattr(runner, "run_payment_case", fail_second)  # Install the failing execution path.
-    monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", "--output", str(output)])  # Start the batch.
-    with pytest.raises(SystemExit) as error:  # Check the command's normal error handling.
-        cli.main()  # Execute the partly successful batch.
-    assert error.value.code == 2  # Report the execution error to the shell.
-    assert list(tmp_path.iterdir()) == []  # Confirm the output and staging directory are both absent.
+    output = tmp_path / "interrupted"  # Use a fresh archive directory.
+    monkeypatch.setattr(runner, "run_payment_case", fail_second)  # Install the host interruption.
+    monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", "--output", str(output)])  # Start both executions.
+    with pytest.raises(KeyboardInterrupt):  # Interrupt the process without the normal finalizer.
+        cli.main()  # Start the batch using the CLI.
+    from delegated_action_bench.artifacts import replay_payment_run  # Inspect the preserved evidence offline.
+    results = replay_payment_run(output)  # Open the partially completed batch.
+    assert results["P1"]["matches_saved"]  # Confirm the previous case still replays.
+    assert results["P2"]["score"]["execution"] == "interrupted"  # Keep the unobserved result unknown.

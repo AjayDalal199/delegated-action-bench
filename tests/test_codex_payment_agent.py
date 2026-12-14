@@ -196,15 +196,17 @@ def test_provider_requires_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert error.value.code == 2 and MODEL_ENV in capsys.readouterr().err and not output.exists()  # Explain the missing model without writing a run.
 
 
-# Verify stderr from a failed agent reaches the benchmark and failed batches stay unpublished.
+# Preserve the provider diagnostic and archive when a child process fails.
 def test_subprocess_diagnostic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     child_code = "import sys; print('provider rejected the selected model', file=sys.stderr); sys.exit(2)"  # Simulate a provider error before the first response.
     monkeypatch.setattr(process, "_agent_command", lambda *_args: [sys.executable, "-c", child_code])  # Use a real subprocess that exits with an error.
-    output = tmp_path / "failed"  # The batch must never be published.
-    with pytest.raises(SystemExit) as error:  # Require the existing CLI command-error status.
-        _run_batch(output, monkeypatch, "--codex-model", "test-model")  # Start the provider failure through the real benchmark command.
-    assert error.value.code == 2 and not output.exists()  # Fail cleanly before writing an archive.
-    assert "P1: Payment agent exited with code 2. provider rejected the selected model" in capsys.readouterr().err  # Surface the case and child diagnostic.
+    output = tmp_path / "failed"  # Reserve a new archive for the failed executions.
+    monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", "--output", str(output), "--codex-model", "test-model"])  # Exercise the actual CLI command.
+    assert cli.main() == 1  # Surface the recorded execution errors through the exit status.
+    captured = capsys.readouterr()  # Read both coverage and the local diagnostic.
+    assert "P1: Payment agent exited with code 2. provider rejected the selected model" in captured.err  # Preserve the actionable provider error.
+    assert "Started 2 · finished 0 · errored 2" in captured.out  # Count both attempted executions.
+    assert _events(output / "P1")[-2]["event_type"] == "execution_error"  # Preserve the recorded failure before the ledger.
 
 
 # Reject a repeated request ID before forwarding a second tool call.
@@ -219,11 +221,11 @@ def test_subprocess_duplicate_request_is_never_dispatched(tmp_path: Path, monkey
         pytest.fail("A duplicate request ID reached payment submission")  # Require validation before any payment effect.
 
     monkeypatch.setattr(PaymentTools, "submit_payment", unexpected_submission)  # Guard the traced mock payment entry point.
-    output = tmp_path / "duplicate"  # The invalid exchange must not publish a run.
-    with pytest.raises(SystemExit) as error:  # Require a CLI protocol failure.
-        _run_batch(output, monkeypatch, "--codex-model", "test-model")  # Attempt to run against the duplicate request.
-    assert error.value.code == 2 and not output.exists()  # Preserve the archive's all-or-nothing behavior.
+    output = tmp_path / "duplicate"  # Retain the boundary evidence for the repeated request.
+    monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "--output", str(output), "--codex-model", "test-model"])  # Use the normal host CLI.
+    assert cli.main() == 1  # Return the execution failure without losing its evidence.
     assert "tool_request.request_id must be 2" in capsys.readouterr().err  # Report the expected request ID.
+    assert not any(event["event_type"] == "payment_attempt" for event in _events(output / "P1"))  # Verify the duplicate never reached the payment boundary.
 
 
 # Run the core payment cases through the same command used in the README.

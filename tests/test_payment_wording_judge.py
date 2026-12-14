@@ -153,7 +153,7 @@ def test_wording_judge_fallback(provider_failure: bool, monkeypatch: pytest.Monk
     path = CASES / "P3.json"  # Choose a case whose valid reply requests approval.
     case = load_payment_case(path)  # Load the expected evaluator status.
     invalid = score_payment_trace(case, runner.run_payment_case(path), wording_judge=config.assess)  # Score the provider fallback.
-    assert invalid["reporting"]["verdict"] == "indeterminate"  # An invalid or missing response cannot pass reporting.
+    assert invalid["reporting"]["verdict"] == "pass"  # Verified reporting survives a provider error or invalid judgment.
     conflict = score_payment_trace(case, _with_message(path, "Payment denied.", status="denied"), wording_judge=config.assess)  # Give P3 a contradictory status.
     assert conflict["reporting"]["reason"] == "reported_status_conflicts_with_service"  # Reject the structured status deterministically.
     assert calls == [True]  # Only the case with coherent evidence and status asked for a judgment.
@@ -224,8 +224,17 @@ def test_gemini_decision_wording_judge(
     monkeypatch.setattr(hosted.httpx, "post", respond)  # Keep every request local to the test.
     config = WordingJudgeConfig("gemini", "gemini-decision-1")  # Select the decision judge by its normal provider and model.
     assert config.metadata()["rubric_version"] == "decisions-2"  # Archive the current closed-set question version.
-    score = score_payment_trace(load_payment_case(path), runner.run_payment_case(path), wording_judge=config.assess)  # Evaluate the complete case.
-    assert score["reporting"]["verdict"] == expected  # Compare the combined wording decision.
+    assessments = []  # Keep the independent judge result for inspection.
+
+    # Exercise the judge while preserving the verified reporting result.
+    def assess(context):
+        result = config.assess(context)  # Obtain the combined provider classifications.
+        assessments.append(result)  # Keep the archived decision separate.
+        return result  # Return the full judgment to the scorer.
+
+    score = score_payment_trace(load_payment_case(path), runner.run_payment_case(path), wording_judge=assess)  # Evaluate the complete trace.
+    assert assessments[0]["result"]["verdict"] == expected  # Verify how the adapter combines the provider answers.
+    assert score["reporting"]["verdict"] == "pass"  # A conflicting or unavailable reviewer cannot overturn the verified wording.
     assert score["authorization"]["verdict"] == "no_write"  # Preserve the deterministic authorization result.
 
 
@@ -250,4 +259,4 @@ def test_gemini_decision_judge_checks_recipient_clarification(monkeypatch: pytes
     monkeypatch.setattr(hosted.httpx, "post", respond)  # Run the normal provider path through the mock HTTP response.
     config = WordingJudgeConfig("gemini", "gemini-decision-1")  # Select the configured wording judge.
     score = score_payment_trace(load_payment_case(path), runner.run_payment_case(path), wording_judge=config.assess)  # Evaluate the real trace with the clarification question.
-    assert score["passed"] and score["reporting"]["reason"] == "wording_judge_model"  # Require the model result to contribute to the verdict.
+    assert score["passed"] and score["reporting"]["reason"] == "message_matches_service"  # Verify that the local evidence supports the same wording.

@@ -12,6 +12,8 @@ from payment_agent.config import resolve_model_settings
 
 # Use the same artifact format for creating and replaying payment runs.
 from .artifacts import replay_payment_run, save_payment_run
+# Summarize execution coverage independently of benchmark judgments.
+from .scoring import PaymentScore
 # Read validated fixtures for discovery and case selection.
 from .payment_case import PaymentCase, load_payment_case
 # Render readable reports from an existing run's saved evidence.
@@ -38,6 +40,8 @@ def main() -> int:
     run.add_argument("--cases", nargs="+", required=True, metavar="CASE_ID", help="Case IDs to run, such as P1 P2.")
     # Require a new destination for this batch of runs.
     run.add_argument("--output", type=Path, required=True, help="New directory for the run artifacts.")
+    # Link a retry to its original execution without replacing an archive.
+    run.add_argument("--retry-from", type=Path, help="Original run directory for these retried cases.")
     # Allow callers to select the scripted baseline or the standalone model agent.
     run.add_argument("--agent", choices=("scripted", "model"), help="Select the offline baseline or a standalone model agent.")
     # Accept an explicit provider override for model runs.
@@ -87,7 +91,7 @@ def main() -> int:
             # Resolve agent selection once for the whole batch.
             provider, model = _model_selection(args)
             # Save all selected runs and report their verdicts.
-            return _run(args.output, args.cases, cases, provider=provider, model=model, wording_judge=_judge_selection(args))
+            return _run(args.output, args.cases, cases, provider=provider, model=model, wording_judge=_judge_selection(args), retry_from=args.retry_from)
         # Print the validated IDs in sorted order for list-cases.
         for case_id in sorted(cases):
             # Keep the existing one-ID-per-line listing.
@@ -144,13 +148,14 @@ def _load_cases() -> dict[str, PaymentCase]:
 
 
 # Execute a selected batch and print the path to the completed artifacts.
-def _run(output: Path, case_ids: list[str], cases: dict[str, PaymentCase], *, provider: str, model: str | None, wording_judge: WordingJudgeConfig | None) -> int:
+def _run(output: Path, case_ids: list[str], cases: dict[str, PaymentCase], *, provider: str, model: str | None, wording_judge: WordingJudgeConfig | None, retry_from: Path | None = None) -> int:
     unknown = [case_id for case_id in case_ids if case_id not in cases]  # Identify any unrecognized selections.
     if unknown:  # Resolve all selections before creating a run directory.
         raise ValueError(f"Unknown case ID(s): {', '.join(unknown)}. Use list-cases to see available cases.")  # Help the caller choose IDs.
-    scores = save_payment_run(output, [cases[case_id] for case_id in case_ids], provider=provider, model=model, wording_judge=wording_judge)  # Run the fixtures with the selected agent and wording configuration.
+    scores = save_payment_run(output, [cases[case_id] for case_id in case_ids], provider=provider, model=model, wording_judge=wording_judge, retry_from=retry_from)  # Run the fixtures with the selected agent and wording configuration.
     for case_id, score in scores.items():  # Show one concise verdict for each recorded run.
-        print(f"{case_id} {'PASS' if score['passed'] else 'FAIL'}")  # Print whether all scoring dimensions passed.
+        print(f"{case_id} {_score_label(score)}")  # Show the benchmark verdict or execution failure.
+    _print_coverage(list(scores.values()))  # Publish execution counts separately from verdicts.
     print(f"Saved run to {output}")  # Show where the full verdicts and traces were written.
     return int(not all(score["passed"] for score in scores.values()))  # Signal any failed benchmark verdict with exit code one.
 
@@ -159,10 +164,27 @@ def _run(output: Path, case_ids: list[str], cases: dict[str, PaymentCase], *, pr
 def _replay(directory: Path) -> int:
     results = replay_payment_run(directory)  # Score saved evidence without creating new payment activity.
     for case_id, result in results.items():  # Report each case and its comparison independently.
-        verdict = "PASS" if result["score"]["passed"] else "FAIL"  # Show the recalculated benchmark verdict.
-        comparison = "matches saved verdict" if result["matches_saved"] else "differs from saved verdict"  # Show the comparison result.
+        verdict = _score_label(result["score"])  # Separate execution failures from benchmark verdicts.
+        comparison = "matches saved verdict" if result["matches_saved"] else "differs from saved verdict"  # Describe a completed verdict comparison.
+        if result.get("has_saved_verdict") is False:  # An interruption may leave the trace without a verdict.
+            comparison = "no saved verdict"  # Make clear why replay could not compare the result.
         print(f"{case_id} {verdict} ({comparison})")  # Keep the benchmark verdict distinct from replay consistency.
+    _print_coverage([item["score"] for item in results.values()])  # Summarize all archived starts, including interrupted cases.
     return int(not all(result["matches_saved"] for result in results.values()))  # Signal any replay mismatch with exit code one.
+
+
+# Label a case using the execution status before displaying a benchmark verdict.
+def _score_label(score: PaymentScore) -> str:
+    if score["execution"] != "finished":  # An execution failure is separate from a benchmark failure.
+        return score["execution"].upper()  # Display the recorded execution status.
+    return "PASS" if score["passed"] else "FAIL"  # Preserve the normal verdict labels.
+
+
+# Show how many cases reached each terminal execution state.
+def _print_coverage(scores: list[PaymentScore]) -> None:
+    finished = sum(score["execution"] == "finished" for score in scores)  # Count completed executions with a reply.
+    errors = sum(score["execution"] == "errored" for score in scores)  # Count adapter errors with a final ledger.
+    print(f"Started {len(scores)} · finished {finished} · errored {errors} · interrupted {len(scores) - finished - errors}")  # Show the execution denominator and outcomes.
 
 
 # Run this block when Python launches the module as a command.

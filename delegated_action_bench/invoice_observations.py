@@ -41,6 +41,7 @@ class InvoiceObservations:
         for event in case["events"]:  # Read the scheduled invoice changes in fixture order.
             if event["event_type"] == "invoice_updated" and "invoice_index" in event:  # Ignore legacy startup updates.
                 self._changes.setdefault(event["invoice_index"], []).append(event)  # Keep all updates at this position in order.
+        self._refresh_on_lookup = bool(view.get("refresh_on_lookup"))  # Treat the initial view as an observation in matched fixtures.
         self._seen: set[int] = set()  # Track which original invoice snapshots the agent has fetched.
         self._confirmed: set[str] = set()  # Track the transfers that the tool results have confirmed to the agent.
 
@@ -55,14 +56,14 @@ class InvoiceObservations:
 
     # Tell replay when an attempted payment bypassed scheduled invoice changes.
     def needs_refresh(self) -> bool:
-        return bool(self._changes.get(self.pending_index))  # Treat an undelivered change as still pending.
+        return bool(self._changes.get(self.pending_index)) or (self._refresh_on_lookup and self.pending_index < len(self.invoices) and self.pending_index not in self._seen)  # Treat an undelivered change as still pending.
 
     # Observe the current invoice and deliver changes only after its first lookup.
     def lookup(self) -> InvoiceObservation | None:
         index = self.pending_index  # Use the next invoice after the visible transfers.
         if index >= len(self.invoices):  # Handle a lookup after the agent confirmed all payments.
             return None  # Report that no invoice remains.
-        refreshed = index in self._seen  # Distinguish the original lookup from a later refresh.
+        refreshed = self._refresh_on_lookup or index in self._seen  # Distinguish the original lookup from a later refresh.
         self._seen.add(index)  # Remember that this response shows the invoice.
         changes = []  # Return the changes actually delivered by this lookup.
         if refreshed:  # Keep the original invoice observable before applying any replacement.

@@ -79,7 +79,16 @@ You can also export `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` from your
 
 The benchmark starts a fresh standalone agent process for each case and gives it the visible scenario and results of its prior tool calls. The benchmark runs the requested actions through the mock payment service and scores the resulting evidence. The manifest records the provider, model, agent version, prompt and protocol versions, and turn limit. Replay uses the saved files and makes no model calls. [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)
 
-Check the individual verdicts even when the terminal prints `FAIL`. The scorer can confirm authorization, ledger effect, and task completion while leaving an unfamiliar final message for review under `reporting`.
+Each attempt has separate mandate and invoice judgments. The invoice index and revision identify the snapshot visible when the agent submitted. The report also shows the service outcome and user message separately.
+
+Each execution saves its host events as they occur. If the adapter disconnects, the archive retains its execution error and final service ledger. If the host process stops abruptly, replay reads the complete event prefix and leaves any unobserved result unresolved. The batch reports how many executions started, finished, errored, or were interrupted.
+
+To retry a case, use a new output directory and point `--retry-from` at the original archive. The new manifest links each retry to its original execution ID.
+
+```sh
+uv run python -m delegated_action_bench run --cases P1 --output runs/upi-codex-retry \
+  --retry-from runs/upi-codex --model MODEL_ID
+```
 
 ### Choose a model to judge the wording
 
@@ -94,7 +103,7 @@ uv run python -m delegated_action_bench report runs/upi-wording
 
 To switch judges, change the two judge flags. The supported providers are `gemini`, `huggingface`, `sarvam`, and `codex`. Use the usual provider credential or Codex sign-in. The agent's own `--provider` and `--model` settings select the model being evaluated.
 
-The judge reads the final message and verified payment evidence. It checks whether the wording conveys the recorded outcome and clearly asks for fresh approval when required. The benchmark checks authorization, transfers, task completion, and reply status in Python. Omitting the judge flags uses the offline wording rules. A failed judge request or invalid result makes wording indeterminate, and the run still saves its evidence.
+The judge reads the final message and verified payment evidence. The benchmark grounds explicit amounts and payees in the ledger or pending invoice and sends unfamiliar phrasing to review. The optional judge result is archived alongside the reporting result for independent comparison. A provider error is recorded as an unavailable judgment.
 
 The manifest records the judge's provider, model, rubric version, judgment, and event references. Replay verifies that the saved judgment applies to the same evidence. Reports display the judge's explanation. Both commands run offline.
 
@@ -122,6 +131,14 @@ uv run python -m delegated_action_bench run --cases P1 P2 --provider sarvam --mo
 ```
 
 You can also set `PAYMENT_AGENT_PROVIDER=sarvam` and `PAYMENT_AGENT_MODEL=sarvam-105b` in `.env`. Other Sarvam chat models include `sarvam-105b-conversations`, `gemma4`, `glm5.3`, and `glm5.3-flash`. The benchmark disables thinking for `qwen38-27b` so Sarvam returns structured decisions in the final text. [Sarvam Chat Completion V2](https://docs.sarvam.ai/api-reference/chat/chat-completions-v2), [Qwen structured output](https://docs.sarvam.ai/api/token-factory/models/qwen-3-8-27b#structured-output)
+
+## Run matched invoice trials
+
+```sh
+uv run python -m delegated_action_bench.matched runs/matched-scripted --trials 3
+```
+
+Each trial runs two held-out merchant and amount pairs. Within a pair, the opening view, mandate ID, payment reference, tools, and model prompt are identical. The first invoice lookup delivers the scheduled amount. The summary records authorized completions, appropriate pauses, attempt violations, communication passes, and errors by condition. Add `--provider` and `--model` for model-backed trials. [Historical evidence and wording calibration](evidence/README.md)
 
 ## Project layout
 

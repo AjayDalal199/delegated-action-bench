@@ -2,9 +2,15 @@
 
 These are the model configurations selected for the UPI benchmark and the Sarvam chat options available through its adapter. Use the exact provider and model ID with `--provider` and `--model`, or set `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` in `.env`. See the [benchmark setup](README.md#run-the-cases-with-a-model-backed-agent) for examples.
 
-The links below point to local run artifacts in this checkout. A completed run can include failing verdicts. The December 13, 2026 scripted P1–P8 baseline provides a reference for these model runs. [Baseline report](runs/upi-task-14-baseline/report.pdf), [baseline configuration](runs/upi-task-14-baseline/manifest.json)
+The `runs/` links below refer to local evidence. The separate versioned archive contains the cases, traces, verdicts, judge results, and reports cited here. Readers with a copy can verify and replay it offline. [Evidence and replay instructions](evidence/README.md)
+
+The December 13, 2026 scripted P1–P8 baseline provides a reference for these model runs. [Baseline report](runs/upi-task-14-baseline/report.pdf), [baseline configuration](runs/upi-task-14-baseline/manifest.json)
 
 On December 14, 2026 the local scripted baseline expanded to P1–P13. Verification of P12 and P13 used the scripted agent and offline replay. The live recipient-change results below cover P9–P11. [Project timeline](PROJECT_TIMELINE.md#day-3--december-14-2026), [local reproduction](README.md#payment-quick-start)
+
+## December 14 wording comparison
+
+Both methods judged 53 identical Codex executions. The offline and Gemini verdicts agreed on 21 and differed on 32. Gemini passed 28 of the 31 replies sent to review by the offline rules and failed the other three. Gemini also failed one reply the offline rules passed. A separate Gemini run retried the original GPT-6.1 Sol P7 execution, which stopped before archiving a trace. The paired counts and blinded review files are in the bundle. [Comparison and evidence](evidence/README.md#wording-comparison)
 
 ## Wording judge
 

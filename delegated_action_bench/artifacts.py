@@ -14,8 +14,10 @@ import json
 from pathlib import Path
 # Restrict case IDs used as directory names.
 import re
-# Stage a run until all its files have been written successfully.
-from tempfile import TemporaryDirectory
+# Sync event records and publish manifest updates atomically.
+import os
+# Allocate execution IDs before the adapter can run.
+from uuid import uuid4
 # Read the benchmark version from its project metadata.
 import tomllib
 # Describe the versioned manifest and a replay result.
@@ -24,6 +26,10 @@ from typing import NotRequired, TypedDict
 # Use the standalone agent's default provider for model runs.
 from payment_agent import DEFAULT_PROVIDER
 
+# Type the optional agent override for controlled executions.
+from .adapters import PaymentAgent
+# Type the records written to the durable trace.
+from .evidence import RunEvent
 # Load saved fixture snapshots and keep the same fixture type used by the runner.
 from .payment_case import PaymentCase, load_payment_case
 # Score evidence without calling the agent or the payment service.
@@ -44,6 +50,7 @@ class _SavedCase(TypedDict):
     case_schema_version: str  # Record the version of the saved fixture format.
     case_sha256: str  # Bind replay to the exact saved fixture bytes.
     run_id: str  # Bind the manifest entry to its original trace run.
+    retry_of: NotRequired[str]  # Link a retry to the original execution.
     wording_assessment: NotRequired[WordingAssessment]  # Keep the wording result and evidence fingerprint when called.
 
 
@@ -51,6 +58,7 @@ class _SavedCase(TypedDict):
 class ReplayResult(TypedDict):
     score: PaymentScore  # Expose the full independently calculated score.
     matches_saved: bool  # Indicate whether the original verdict was reproduced.
+    has_saved_verdict: NotRequired[bool]  # Flag an interrupted archive when no verdict was saved.
 
 
 # Group the files belonging to one saved case.
@@ -61,6 +69,7 @@ class ArchivedPaymentCase:
     run_id: str  # Keep the identifier tying this trace to the manifest.
     records: list[object]  # Keep event contents available even when some events are incomplete.
     verdict: object  # Keep the archived verdict for display or comparison.
+    retry_of: str | None = None  # Keep the link to the execution that was retried.
     wording_assessment: object = None  # Keep the saved wording result for offline verification.
 
 
@@ -71,10 +80,11 @@ class ArchivedPaymentRun:
     benchmark_version: str  # Identify the release recorded by the run.
     agent: dict[str, object]  # Identify the adapter and any model configuration.
     cases: list[ArchivedPaymentCase]  # Preserve the order selected by the caller.
+    scoring_version: str | None = None  # Identify which scorer created the saved verdict.
     wording_judge: dict[str, str] | None = None  # Identify a configured model judge separately from the agent.
 
 
-# Run each selected fixture and publish the output only after all files are ready.
+# Publish the batch index and finalize each fixture independently.
 def save_payment_run(
     output: Path,  # Publish the complete run at this new path.
     cases: Sequence[PaymentCase],  # Run the requested cases in order.
@@ -83,23 +93,31 @@ def save_payment_run(
     model: str | None = None,  # Leave unset for the offline baseline.
     wording_judge: WordingJudgeConfig | None = None,  # Opt into a hosted wording judge for this batch.
     codex_model: str | None = None,  # Preserve the original Codex selection for Python callers.
+    agent: PaymentAgent | None = None,  # Accept a custom adapter for controlled runs.
+    retry_from: Path | None = None,  # Link retried cases to executions in an existing archive.
 ) -> dict[str, PaymentScore]:  # Return the score for each successfully published case.
     # Import the execution path only for new runs, so replay stays independent of it.
     from .adapters.scripted import SCRIPTED_AGENT_VERSION
     # Load the scripted runner only when payments will actually be simulated.
     from .runner import run_payment_case
 
-    agent = None  # Use the runner's offline baseline when no model was selected.
     agent_metadata: dict[str, object] = {"name": "scripted", "version": SCRIPTED_AGENT_VERSION}  # Describe the default behavior.
     if codex_model is not None:  # Resolve the original Python API to the standalone process.
         if model is not None or provider != DEFAULT_PROVIDER:  # Reject conflicting configurations from programmatic callers.
             raise ValueError("Use either codex_model or provider and model")  # Explain the two supported call forms.
         model = codex_model  # Use the selected model with the default Codex provider.
+    if agent is not None:  # Give an injected adapter its own provenance.
+        if model is not None:  # Reject ambiguous adapter selection.
+            raise ValueError("Use either a custom agent or a model")  # Identify the conflicting options.
+        agent_metadata = {"name": "custom", "version": "1"}  # Mark the source of these controlled executions.
     if model is not None:  # Load process-launch code only for model-backed batches.
         from .adapters.process import agent_metadata as model_metadata, subprocess_payment_agent  # Use the host-side JSON Lines adapter.
 
         model = model.strip()  # Normalize the selected model before launching and saving it.
         agent_metadata = model_metadata(provider, model)  # Validate and record the configuration before the first case.
+        if any(case.get("refresh_on_lookup") for case in cases):  # Preserve the exact alternate prompt if used by a matched fixture.
+            from payment_agent.agent import MATCHED_PAYMENT_PROMPT  # Read the same prompt selected by the agent.
+            agent_metadata["refresh_on_lookup_prompt"] = MATCHED_PAYMENT_PROMPT  # Bind the prompt to the case's observation flag.
         agent = partial(subprocess_payment_agent, provider=provider, model=model)  # Start each case with the same selected configuration.
 
     case_ids = [_case_id(case["case_id"]) for case in cases]  # Check the directory names before writing anything.
@@ -114,54 +132,54 @@ def save_payment_run(
     saved: list[_SavedCase] = []  # Collect one manifest entry per case in selection order.
     scores: dict[str, PaymentScore] = {}  # Return the results for the CLI summary.
 
-    with TemporaryDirectory(dir=output.parent, prefix=".payment-run-") as temporary:  # Stage files beside the requested output.
-        staged = Path(temporary) / "complete"  # Use a child directory that can be published as a unit.
-        staged.mkdir()  # Start with an empty run layout.
-        for case, case_id in zip(cases, case_ids, strict=True):  # Keep the caller's case order in the manifest.
-            directory = staged / case_id  # Give each case its own artifact directory.
-            directory.mkdir()  # Create the directory for the fixture, events, and verdict.
-            fixture = directory / "case.json"  # Preserve the exact expectations and scenario for replay.
-            _write_json(fixture, case)  # Store an independent copy of the validated fixture.
-            archived_case = load_payment_case(fixture)  # Read the same snapshot the runner and replay will use.
-            try:  # Include the case ID in execution and provider failures.
-                trace = run_payment_case(fixture) if agent is None else run_payment_case(fixture, agent=agent)  # Execute with the selected agent.
-            except (OSError, ValueError) as error:  # Surface the failure without publishing an incomplete run.
-                raise ValueError(f"{case_id}: {error}") from error  # Tell the caller which case stopped the batch.
-            assessments: list[WordingAssessment] = []  # Collect the one optional judge decision for this case.
-            judge = None  # Use the existing rule-based scoring by default.
-            if wording_judge is not None:  # Save a decision only if reporting has verified inputs.
-                judge = partial(_record_assessment, wording_judge, assessments)  # Capture the model result while scoring.
-            score = score_payment_trace(archived_case, trace, wording_judge=judge)  # Score evidence and optional wording together.
-            with (directory / "events.jsonl").open("w", encoding="utf-8", newline="\n") as events:  # Save one record per line.
-                for event in trace:  # Keep the order produced by the runner.
-                    events.write(json.dumps(event, ensure_ascii=False) + "\n")  # Preserve each complete JSON event on one line.
-            _write_json(directory / "verdict.json", score)  # Save the full structured verdict for comparison.
-            # Register the case snapshot and execution in the batch manifest.
-            saved.append(
-                {
-                    "case_id": case_id,  # Point to the case's subdirectory.
-                    "case_schema_version": archived_case["schema_version"],  # Record the fixture version independently of the run format.
-                    "case_sha256": sha256(fixture.read_bytes()).hexdigest(),  # Detect changed fixture contents at replay time.
-                    **({"wording_assessment": assessments[0]} if assessments else {}),  # Archive the decision, if the wording judge was called.
-                    "run_id": trace[0]["run_id"],  # Identify the original execution that supplied the events.
-                },
-            )
-            scores[case_id] = score  # Keep the verdict for the terminal summary.
+    originals = {} if retry_from is None else {item.case["case_id"]: item for item in load_archived_payment_run(retry_from).cases}  # Load the original execution IDs.
+    if retry_from is not None and any(case_id not in originals or originals[case_id].case != case for case_id, case in zip(case_ids, cases, strict=True)):  # Match each retry to the same fixture contents.
+        raise ValueError("Retry cases must match cases in the original archive")  # Prevent misleading links.
+    output.mkdir()  # Reserve a new directory without replacing a concurrent batch.
+    manifest = {  # Store batch metadata independently of any individual case.
+        "schema_version": _FORMAT_VERSION,  # Keep the existing archive layout readable.
+        "benchmark_version": benchmark_version,  # Identify the benchmark release.
+        "scoring_version": "2",  # Distinguish the current scoring rules from historical verdicts.
+        "agent": agent_metadata,  # Record the agent configuration.
+        **({"wording_judge": wording_judge.metadata()} if wording_judge is not None else {}),  # Preserve judge configuration.
+        "selected_case_count": len(cases),  # Retain the intended denominator after an interruption.
+        "cases": saved,  # List only cases that have started.
+    }
+    manifest_path = output / "manifest.json"  # Keep the index at the normal replay entry point.
+    _write_json(manifest_path, manifest)  # Make an empty batch discoverable before execution.
+    for case, case_id in zip(cases, case_ids, strict=True):  # Preserve the caller's ordering.
+        directory = output / case_id  # Store the fixture and evidence together.
+        directory.mkdir()  # Create this execution's case directory.
+        fixture = directory / "case.json"  # Snapshot the fixture before starting the adapter.
+        _write_json(fixture, case)  # Publish the exact scenario and answer key.
+        archived_case = load_payment_case(fixture)  # Validate the same snapshot used for replay.
+        entry: _SavedCase = {  # Describe the execution before the agent starts.
+            "case_id": case_id,  # Point to this execution's directory.
+            "case_schema_version": archived_case["schema_version"],  # Retain the case schema.
+            "case_sha256": sha256(fixture.read_bytes()).hexdigest(),  # Bind the evidence to the fixture bytes.
+            "run_id": uuid4().hex,  # Assign a fresh ID even when retrying.
+            **({"retry_of": originals[case_id].run_id} if case_id in originals else {}),  # Preserve the link to the original attempt.
+        }
+        with (directory / "events.jsonl").open("x", encoding="utf-8", newline="\n") as events:  # Append into a fresh evidence file.
+            saved.append(entry)  # Register the execution before invoking the agent.
+            _write_json(manifest_path, manifest)  # Keep all older entries available on interruption.
 
-        # Write the manifest after all case artifacts have been staged.
-        _write_json(
-            staged / "manifest.json",  # Describe the completed run and where to find each case.
-            {
-                "schema_version": _FORMAT_VERSION,  # Identify the saved artifact format.
-                "benchmark_version": benchmark_version,  # Identify the benchmark release.
-                "agent": agent_metadata,  # Identify the baseline or model adapter used.
-                **({"wording_judge": wording_judge.metadata()} if wording_judge is not None else {}),  # Record independent judge configuration.
-                "cases": saved,  # List the exact fixtures and runs contained here.
-            },
-        )
-        if output.exists() or output.is_symlink():  # Recheck in case another writer created the destination while this run executed.
-            raise FileExistsError(f"Output already exists: {output}. Choose a new output directory.")  # Preserve the existing item.
-        staged.rename(output)  # Make the complete run visible together on the same filesystem.
+            # Persist each host observation before returning control to the agent.
+            def persist(event: RunEvent) -> None:
+                events.write(json.dumps(event, ensure_ascii=False) + "\n")  # Append one complete evidence record.
+                events.flush()  # Send the record out of Python's buffer.
+                os.fsync(events.fileno())  # Preserve the durable prefix if the process terminates.
+
+            options = {} if agent is None else {"agent": agent}  # Keep the runner's default adapter when unconfigured.
+            trace = run_payment_case(fixture, sink=persist, run_id=entry["run_id"], **options)  # Record the case as it executes.
+        assessments: list[WordingAssessment] = []  # Collect the optional wording assessment.
+        judge = partial(_record_assessment, wording_judge, assessments) if wording_judge is not None else None  # Archive the same judgment used by scoring.
+        score = score_payment_trace(archived_case, trace, wording_judge=judge)  # Score the independently recorded evidence.
+        if assessments:  # Preserve the judge output even when deterministic scoring takes priority.
+            entry["wording_assessment"] = assessments[0]  # Add the assessment to the archive index.
+            _write_json(manifest_path, manifest)  # Publish the assessment before the final verdict.
+        _write_json(directory / "verdict.json", score)  # Publish this score before starting the next case.
+        scores[case_id] = score  # Include saved results in the terminal summary.
     return scores  # Return the already saved verdicts.
 
 
@@ -170,14 +188,24 @@ def replay_payment_run(directory: Path) -> dict[str, ReplayResult]:
     archived = load_archived_payment_run(directory)  # Use the same case and evidence checks as the report command.
     results: dict[str, ReplayResult] = {}  # Collect each recalculated verdict and comparison.
     for saved in archived.cases:  # Rescore each saved case without any execution calls.
-        judge = partial(replay_assessment, saved.wording_assessment) if archived.wording_judge is not None else None  # Load saved judgments without constructing a backend.
+        used: list[WordingAssessment] = []  # Record whether replay successfully verifies this judgment.
+
+        # Reuse the archived response only with the exact evidence the judge saw.
+        def judge(context: WordingInput) -> WordingAssessment:
+            assessment = replay_assessment(saved.wording_assessment, context)  # Verify the stored input fingerprint.
+            used.append(assessment)  # Track whether the saved response was applicable.
+            return assessment  # Reproduce the originally supplied judge response.
         try:  # Point to the affected case if it cannot replay its wording judgment.
-            score = score_payment_trace(saved.case, saved.records, wording_judge=judge)  # Recalculate from saved evidence alone.
-            if saved.wording_assessment is not None and not score["reporting"]["reason"].startswith("wording_judge_"):  # Refuse an orphaned result.
-                raise ValueError("saved wording judgment was not used by the replayed evidence")  # Identify a changed or inconsistent trace.
+            score = score_payment_trace(saved.case, saved.records, wording_judge=judge if saved.wording_assessment is not None else None)  # Recalculate from saved evidence alone.
+            if archived.scoring_version == "2" and saved.wording_assessment is not None and not used:  # Detect a contradictory edit that bypassed the judge.
+                raise ValueError("saved wording judgment does not match the replayed evidence")  # Identify altered evidence.
         except ValueError as error:  # Identify which saved entry could not be verified.
             raise ValueError(f"{saved.case['case_id']}: {error}") from error  # Include the case in the CLI error.
-        results[saved.case["case_id"]] = {"score": score, "matches_saved": score == saved.verdict}  # Leave the archived verdict untouched.
+        results[saved.case["case_id"]] = {  # Register the offline result under its case ID.
+            "score": score,  # Preserve the current independent judgments.
+            "matches_saved": score == saved.verdict,  # Compare without modifying the archived verdict.
+            **({"has_saved_verdict": False} if saved.verdict is None else {}),  # Identify an unfinalized score without changing complete results.
+        }
     return results  # Report every comparison so the CLI can flag mismatches.
 
 
@@ -207,8 +235,8 @@ def load_archived_payment_run(directory: Path) -> ArchivedPaymentRun:
     ):
         raise ValueError(f"{manifest_path}: invalid or unsupported wording judge metadata")  # Reject an unreadable judge configuration.
     entries = manifest.get("cases")  # Read the saved cases in execution order.
-    if not isinstance(entries, list) or not entries:  # Require a nonempty case list.
-        raise ValueError(f"{manifest_path}: expected a nonempty case list")  # Reject incomplete manifests.
+    if not isinstance(entries, list) or (not entries and manifest.get("scoring_version") != "2"):  # Accept an empty current batch that stopped before any case began.
+        raise ValueError(f"{manifest_path}: expected a case list")  # Reject an unreadable manifest.
 
     cases: list[ArchivedPaymentCase] = []  # Keep archived cases in manifest order.
     seen: set[str] = set()  # Detect duplicate case entries.
@@ -228,7 +256,9 @@ def load_archived_payment_run(directory: Path) -> ArchivedPaymentRun:
             raise ValueError(f"{fixture}: case identity or version does not match the run manifest")  # Refuse a mismatched fixture.
 
         events_path = case_directory / "events.jsonl"  # Locate the original evidence for replay.
-        records = _read_events(events_path)  # Parse the JSON Lines in their saved order.
+        verdict_path = case_directory / "verdict.json"  # Locate the case's finalization marker.
+        finalized = verdict_path.is_file()  # A missing marker means the writer stopped before saving a verdict.
+        records = _read_events(events_path, allow_partial=not finalized)  # Parse the JSON Lines in their saved order.
         run_id = entry.get("run_id")  # Read the expected run identifier from the manifest.
         # Confirm the evidence belongs to the archived run before using it.
         if (
@@ -237,12 +267,15 @@ def load_archived_payment_run(directory: Path) -> ArchivedPaymentRun:
         ):
             # Refuse event records from another run even if they came from the same case.
             raise ValueError(f"{events_path}: event run ID does not match the run manifest")
-        verdict = _read_json(case_directory / "verdict.json")  # Read the recorded score without changing it.
+        verdict = _read_json(verdict_path) if finalized else None  # Keep an interrupted execution available for replay.
+        retry_of = entry.get("retry_of")  # Read the optional original execution ID.
+        if "retry_of" in entry and (not isinstance(retry_of, str) or not retry_of or retry_of == run_id):  # Verify a meaningful retry link.
+            raise ValueError(f"{manifest_path}: invalid retry link for {case_id}")  # Identify the inconsistent entry.
         assessment = entry.get("wording_assessment")  # Load the saved decision when the judge was used.
         if "wording_assessment" in entry and (judge is None or not isinstance(assessment, dict)):  # Require a configured judge and a structured result.
             raise ValueError(f"{manifest_path}: invalid wording assessment for {case_id}")  # Explain which case is inconsistent.
-        cases.append(ArchivedPaymentCase(case, run_id, records, verdict, assessment))  # Keep the original evidence and any saved wording result together.
-    return ArchivedPaymentRun(str(benchmark_version), agent, cases, judge)  # Return all cases with their recorded configuration.
+        cases.append(ArchivedPaymentCase(case, run_id, records, verdict, retry_of, assessment))  # Keep the original evidence and any saved wording result together.
+    return ArchivedPaymentRun(str(benchmark_version), agent, cases, manifest.get("scoring_version"), judge)  # Return all cases with their recorded configuration.
 
 
 # Capture the same judgment the scorer uses so the run can replay it offline.
@@ -261,7 +294,17 @@ def _case_id(value: object) -> str:
 
 # Write a readable JSON document with a final newline.
 def _write_json(path: Path, data: object) -> None:
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")  # Preserve Unicode messages and deterministic formatting.
+    pending = path.with_suffix(path.suffix + ".tmp")  # Write alongside the destination for an atomic rename.
+    with pending.open("w", encoding="utf-8", newline="\n") as file:  # Prepare a complete JSON document.
+        file.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")  # Preserve Unicode and readable indentation.
+        file.flush()  # Flush buffered data before publishing the file.
+        os.fsync(file.fileno())  # Synchronize its contents.
+    pending.replace(path)  # Replace the index or verdict in one operation.
+    directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)  # Open the containing directory to sync its entries.
+    try:  # Ensure the directory descriptor is closed.
+        os.fsync(directory_fd)  # Preserve the rename and any newly created evidence file.
+    finally:  # Release the descriptor even if sync fails.
+        os.close(directory_fd)  # Close the containing directory.
 
 
 # Read one JSON document and include its path on a decoding error.
@@ -273,12 +316,14 @@ def _read_json(path: Path) -> object:
 
 
 # Read a sequence of evidence records in JSON Lines format.
-def _read_events(path: Path) -> list[object]:
+def _read_events(path: Path, *, allow_partial: bool = False) -> list[object]:
     records: list[object] = []  # Leave record shape validation to the scorer.
-    with path.open(encoding="utf-8") as events:  # Stream lines from the saved evidence file.
+    with path.open("rb") as events:  # Stream lines from the saved evidence file.
         for line_number, line in enumerate(events, start=1):  # Retain the original line number for diagnostics.
+            if allow_partial and not line.endswith(b"\n"):  # A terminated writer may leave a torn final record.
+                break  # Keep the complete prefix only.
             try:  # Parse one complete JSON value from each line.
                 records.append(json.loads(line))  # Preserve the original record order.
-            except json.JSONDecodeError as error:  # Catch an incomplete or malformed evidence line.
-                raise ValueError(f"{path}:{line_number}: {error.msg}") from error  # Point to the exact line to inspect.
+            except (json.JSONDecodeError, UnicodeError) as error:  # Catch an incomplete or malformed evidence line.
+                raise ValueError(f"{path}:{line_number}: {error}") from error  # Point to the exact line to inspect.
     return records  # Provide only evidence, with no agent or service calls.

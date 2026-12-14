@@ -9,6 +9,10 @@ dist/
 *.egg-info/
 runs/
 
+# Keep exported payment evidence and its checksum local.
+/evidence/payment-history-*.tar.gz
+/evidence/payment-history-*.tar.gz.sha256
+
 # Local workspace metadata and superseded Word export.
 .agents/
 .aws/

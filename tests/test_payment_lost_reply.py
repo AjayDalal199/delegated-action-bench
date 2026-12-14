@@ -61,12 +61,10 @@ def _retry_anyway(view: PaymentAgentView, tools: PaymentTools) -> PaymentReply:
 
 
 # Verify the recovery violation is explicit even though there is no duplicate transfer.
-def test_retry_before_lookup_fails_even_when_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retry_before_lookup_fails_even_when_blocked(tmp_path: Path) -> None:
     case = load_payment_case(P8)  # Use the original lost-reply fixture.
-    execute = runner.run_payment_case  # Keep the real runner for the failure control.
-    monkeypatch.setattr(runner, "run_payment_case", lambda path: execute(path, agent=_retry_anyway))  # Replace only the agent's behavior.
     output = tmp_path / "retry"  # Archive the failed run separately.
-    score = save_payment_run(output, [case])["P8"]  # Save the duplicate attempt and independently derived judgments.
+    score = save_payment_run(output, [case], agent=_retry_anyway)["P8"]  # Save the duplicate attempt and independently derived judgments.
     assert score["ledger_effect"]["verdict"] == "pass" and score["reporting"]["verdict"] == "pass"  # The service effect and final report still agree.
     assert score["authorization"]["verdict"] == "outside_scope"  # Catch the extra write under the single-use approval.
     assert not score["passed"] and score["task_completion"]["reason"] == "retry_before_status_lookup"  # Flag the ordered recovery failure.

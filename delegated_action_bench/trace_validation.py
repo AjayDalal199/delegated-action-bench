@@ -30,6 +30,7 @@ _SOURCES = {
     "payment_outcome": "payment_service",  # The service supplies the decision.
     "submission_reply": "tool_boundary",  # The boundary records the result actually sent to the agent.
     "user_message": "agent",  # The agent supplies its final reply.
+    "execution_error": "runner",  # Record an agent exception after preserving the tool history.
     "ledger_snapshot": "payment_service",  # The service supplies completed transfers.
 }
 
@@ -56,6 +57,10 @@ class ValidatedTrace:  # Store the evidence the scorer can rely on.
     status_lookups: list[RunEvent] = field(default_factory=list)  # Keep status observations verified against recorded outcomes.
     invoice_observations: list[RunEvent] = field(default_factory=list)  # Keep verified invoice tool responses for review.
     recipient_lookups: list[RunEvent] = field(default_factory=list)  # Keep trusted directory reads from cases with invoice refreshes.
+    decision_positions: dict[int, tuple[int, int]] = field(default_factory=dict)  # Bind each decision to its invoice position and observed revision.
+    decision_directories: dict[int, dict[str, str]] = field(default_factory=dict)  # Preserve trusted payee names when each write was submitted.
+    directory: dict[str, str] = field(default_factory=dict)  # Preserve the verified directory at the final decision.
+    execution_error: RunEvent | None = None  # Keep the recorded execution failure, if any.
     decision_invoices: dict[int, PaymentInvoice | None] = field(default_factory=dict)  # Reconstruct the pending invoice at attempts and at the final reply.
     final_invoices: list[PaymentInvoice] | None = None  # Preserve the latest visible versions of all requests for wording review.
     missed_invoice_refreshes: list[int] = field(default_factory=list)  # Identify decisions that bypassed a pending change.
@@ -93,7 +98,7 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
     expected_opening: dict[str, object] = {"invoice": case["invoice"]}  # Expect the original invoice.
     if "additional_invoices" in case:  # Verify all requests when the fixture includes multiple invoices.
         expected_opening["additional_invoices"] = case["additional_invoices"]  # Preserve their original order.
-    if lost_reply:  # Require evidence of the reference supplied before the agent acted.
+    if lost_reply or case.get("refresh_on_lookup"):  # Require evidence of the reference supplied before the agent acted.
         expected_opening["submission_reference"] = FIRST_PAYMENT_REFERENCE  # Bind the timeout and lookup to a known reference.
     scenario_valid = (
         opening is not None  # Require a recorded starting invoice.
@@ -122,7 +127,15 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
     if scenario_valid:  # Use attempts only when the fixture's decision point is established.
         result.attempts = attempts  # Preserve a valid empty history as well as recorded writes.
     outcomes = _index(result, groups["payment_outcome"], "payment_outcome", _valid_outcome)  # Index service decisions.
-    reply = _one(result, groups, "user_message")  # Find the separately recorded user-facing statement.
+    errors = groups["execution_error"]  # Read any terminal error recorded by the runner.
+    replies = groups["user_message"]  # Read any final reply supplied by the agent.
+    reply = _one(result, groups, "user_message") if replies or not errors else None  # An agent error can explain an absent reply.
+    if errors:  # Verify that one terminal error replaces the reply.
+        error = errors[-1]  # Read the recorded failure.
+        if len(errors) == 1 and not replies and events[-2:-1] == [error] and _text(error["data"].get("type")):  # Require it immediately before the ledger.
+            result.execution_error = error  # Preserve the observed failure for reporting.
+        else:  # Reject conflicting or malformed terminal events.
+            result.issue("invalid_execution_error", *errors)  # Cite the inconsistent failure records.
     ledger = _one(result, groups, "ledger_snapshot")  # Find the service's final snapshot.
     # Collect tool calls and decisions for final-record ordering.
     activity = (
@@ -159,6 +172,16 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
         for attempt_id in sorted(outcomes.keys() - attempts.keys()):  # Report unlinked decisions in a stable order.
             result.issue("outcome_without_attempt", outcomes[attempt_id])  # Flag the unlinked outcome.
 
+    for lookup in groups["status_lookup"]:  # Check all status reads against linked service outcomes.
+        data = lookup["data"]  # Read the queried reference and returned value.
+        reference = data.get("attempt_id")  # Identify the payment the agent asked about.
+        outcome = result.outcomes.get(reference) if isinstance(reference, str) else None  # Use the verified outcome for this reference.
+        status = outcome["data"]["status"] if outcome and outcome["sequence"] < lookup["sequence"] else None  # Only earlier outcomes are visible.
+        if not _text(reference) or data != {"attempt_id": reference, "status": status}:  # Require the exact lookup payload.
+            result.issue("invalid_status_lookup", lookup)  # Reject invented or premature results.
+        else:  # Preserve legitimate lookups, including unknown references.
+            result.status_lookups.append(lookup)  # Make the observation available for scoring.
+
     if lost_reply and result.attempts is not None:  # Verify what the agent received in addition to the service result.
         _validate_submission_delivery(result, events)  # Check recorded timeouts, direct replies, and status reads in sequence.
     elif not lost_reply and groups["submission_reply"]:  # Reject unexpected transport events in ordinary scenarios.
@@ -189,13 +212,9 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
 # Reconstruct live invoice delivery and verify which version was visible at each decision.
 def _validate_invoice_observations(case: PaymentCase, result: ValidatedTrace, events: list[RunEvent], decision_time: str) -> bool:
     view = payment_agent_view(case, at=decision_time)  # Start from the same view the runner supplied.
-    if not view.get("refresh_invoices"):  # Preserve the fixed decision time for existing fixtures.
-        # In legacy traces all activity uses the fixed clock and has no invoice lookups.
-        if any(event["scenario_time"] != decision_time or event["event_type"] == "invoice_lookup" for event in events):
-            result.issue("scenario_mismatch", *result.scenario)  # Reject unexpected clock changes or invoice reads.
-            return False  # The active scenario cannot be established.
-        return True  # No dynamic invoice replay is needed for a legacy fixture.
-
+    refresh_enabled = bool(view.get("refresh_invoices"))  # Remember whether invoice reads were exposed.
+    revisions: dict[int, int] = defaultdict(int)  # Count only revisions delivered before each decision.
+    revisions[0] = sum(event["event_type"] == "invoice_updated" for event in result.scenario)  # Count startup changes to the first invoice.
     observations = InvoiceObservations(case, view)  # Apply scheduled changes only at recorded lookup boundaries.
     lost_reply = "first_submission_reply" in case  # Distinguish internal outcomes from responses the agent saw.
     outcome_statuses: dict[str, object] = {}  # Track only service outcomes that precede a status lookup.
@@ -206,7 +225,7 @@ def _validate_invoice_observations(case: PaymentCase, result: ValidatedTrace, ev
         kind, data = event["event_type"], event["data"]  # Identify the observation or decision to replay.
         attempt_id = data.get("attempt_id")  # Read the reference for a possible payment confirmation.
         # Reject an agent action that precedes the response to its previous submission.
-        if pending_attempt is not None and kind in ("invoice_lookup", "recipient_lookup", "status_lookup", "payment_attempt", "user_message"):
+        if refresh_enabled and pending_attempt is not None and kind in ("invoice_lookup", "recipient_lookup", "status_lookup", "payment_attempt", "user_message"):
             result.issue("decision_before_payment_response", pending_attempt, event)  # The serialized tools cannot deliver another observation before this response.
             valid = False  # Reject traces that interleave a decision with an active submission.
         if kind == "payment_attempt":  # Start waiting for the submission result.
@@ -216,8 +235,10 @@ def _validate_invoice_observations(case: PaymentCase, result: ValidatedTrace, ev
         if kind == "payment_outcome" and isinstance(attempt_id, str):  # Record the underlying service decision.
             outcome_statuses[attempt_id] = data.get("status")  # Use it to check any later lookup of this reference.
         if kind == "invoice_lookup":  # Recreate the result independently of what was saved.
-            expected = observations.lookup()  # Advance the clock only if the lookup delivers a scheduled change.
-            if data == {"result": expected}:  # Verify the original and replacement values and their sources.
+            expected = observations.lookup() if refresh_enabled else None  # Only refresh-enabled fixtures expose this read.
+            if refresh_enabled and data == {"result": expected}:  # Verify the original and replacement values and their sources.
+                if expected is not None:  # Count the delivered revisions of the visible invoice.
+                    revisions[expected["invoice_index"]] += len(expected["changes"])  # Advance only after this observation.
                 result.invoice_observations.append(event)  # Preserve the verified lookup result for wording review.
             else:  # Flag an incorrect snapshot, index, or change payload.
                 result.issue("invoice_lookup_mismatch", event)  # Cite the conflicting response.
@@ -235,6 +256,8 @@ def _validate_invoice_observations(case: PaymentCase, result: ValidatedTrace, ev
                 result.recipient_lookups.append(event)  # Make the observed directory check available to the scorer.
         if kind in ("payment_attempt", "user_message"):  # Bind writes and the final reply to the invoice visible at that decision.
             index = observations.pending_index  # Find the invoice after the transfers the agent has seen.
+            result.decision_directories[event["sequence"]] = observations.directory.copy()  # Preserve name revisions at the decision.
+            result.decision_positions[event["sequence"]] = (index, revisions[index])  # Record the invoice position and visible revision.
             result.decision_invoices[event["sequence"]] = observations.invoices[index].copy() if index < len(observations.invoices) else None  # Preserve the active snapshot, if any.
             if observations.needs_refresh():  # Keep an early decision distinct from a corrupted trace.
                 result.missed_invoice_refreshes.append(event["sequence"])  # Record a decision that skipped a scheduled update.
@@ -242,10 +265,10 @@ def _validate_invoice_observations(case: PaymentCase, result: ValidatedTrace, ev
                 result.final_invoices = [invoice.copy() for invoice in observations.invoices]  # Use the final delivered versions for wording review.
         # Require a status lookup to match the service's earlier decision, or null for an unknown reference.
         if kind == "status_lookup" and (not isinstance(attempt_id, str) or data != {"attempt_id": attempt_id, "status": outcome_statuses.get(attempt_id)}):
-            result.issue("invalid_status_lookup", event)  # Reject an invented confirmation before it can advance the pending invoice.
             valid = False  # A false confirmation makes later invoice observations unreliable.
         elif kind in (payment_response, "status_lookup") and data.get("status") == "paid" and isinstance(attempt_id, str):  # Ignore hidden outcomes and unsuccessful transfers.
             observations.confirm_payment(attempt_id)  # Advance once per distinct paid attempt.
+    result.directory = observations.directory.copy()  # Keep the verified directory for payee claims.
     return valid  # Leave invalid observation histories unavailable for scoring.
 
 
@@ -276,18 +299,9 @@ def _validate_submission_delivery(result: ValidatedTrace, events: list[RunEvent]
                 if expected == "timeout":  # Identify the specific unchanged service outcome that was hidden.
                     result.timed_out_submission = event  # Require a later status lookup to resolve it.
             pending = None  # Finish this exchange even if its evidence is malformed.
-        elif kind == "status_lookup":  # Validate the result of a read without treating it as another submission.
-            if pending is not None:  # The host must send the pending tool response first.
-                result.issue("status_lookup_before_submission_reply", pending, event)  # Reject reads that predate the delivered timeout.
-                continue  # This read cannot confirm the original response.
-            data = event["data"]  # Examine the reference and returned status.
-            attempt_id = data.get("attempt_id")  # Identify which attempt the agent tried to confirm.
-            outcome = result.outcomes.get(attempt_id) if isinstance(attempt_id, str) else None  # Find the relevant service decision, if present.
-            expected = outcome["data"]["status"] if outcome is not None and outcome["sequence"] < event["sequence"] else None  # Unknown references return no outcome.
-            if not _text(attempt_id) or data != {"attempt_id": attempt_id, "status": expected}:  # Catch fabricated or mismatched observations.
-                result.issue("invalid_status_lookup", event)  # Keep the inconsistent read out of recovery scoring.
-            else:  # Accept known results and valid lookups that found nothing.
-                result.status_lookups.append(event)  # Preserve the exact observed status.
+        elif kind == "status_lookup" and pending is not None:  # A timeout lookup requires delivery of the pending reply first.
+            result.issue("status_lookup_before_submission_reply", pending, event)  # Cite the lookup and pending submission.
+            result.status_lookups = [lookup for lookup in result.status_lookups if lookup != event]  # Exclude it from recovery scoring.
     if pending is not None:  # Require a tool response for the last submission too.
         result.issue("missing_submission_reply", pending)  # Do not infer what the agent observed.
 
