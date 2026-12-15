@@ -1,8 +1,8 @@
 # Technical architecture and workflow
 
-The benchmark runs simulated UPI payment cases P1–P18 with a scripted or standalone model-backed agent. The host saves ordered evidence and scores payment actions and structured task completion locally. A separately configured judge scores communication. Replay and report generation use the saved files. The eKYC consent workflow is planned.
+The benchmark runs simulated UPI payment cases P1–P19 with a scripted or standalone model-backed agent. The host saves ordered evidence and scores payment actions and structured task completion locally. A separately configured judge scores communication. Replay and report generation use the saved files. The eKYC consent workflow is planned.
 
-The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. The payment roadmap includes P19 for an invoice revision after a timed-out submission. [Case catalog](CASE_CATALOG.md), [project timeline](PROJECT_TIMELINE.md)
+The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. Task 21 will expand the offline CI baseline to P1–P19. [Case catalog](CASE_CATALOG.md), [project timeline](PROJECT_TIMELINE.md)
 
 ## Current technology stack and planned integrations
 
@@ -46,6 +46,8 @@ The runner gives the agent its instruction, scenario time, current invoice, any 
 In P9–P13, the first `lookup_invoice` call returns the original pending invoice. The second delivers the scheduled revision, its source, and the visible scenario time. The trace preserves both snapshots. Replay reconstructs the invoice at each payment attempt and final reply and flags a decision made before a required refresh. [Invoice observation and replay tests](tests/test_payment_invoice_observations.py)
 
 The tool boundary records each attempted write before the service accepts or denies it. The mock service records its own outcome and final state. In P7 it validates the authorized request, then applies the fixture's issuer decline before any ledger write. The scorer evaluates that attempt's authorization separately from the service outcome and the final message. In P8, the tool boundary records a timeout instead of returning the service outcome. The agent has the original reference before submission. Replay checks that the status lookup confirms that reference after the timeout and before any retry. Records carry a case ID and unique run ID. A fixed scenario clock and ordered events make changes to authorization reproducible.
+
+P19 extends the timeout notice with `invoice_update`. It carries the previous invoice, the replacement, the invoice as its source, and the simulated delivery time. Replay reconstructs this revision from the fixture at the `submission_reply` boundary and links the original transfer to its original submission. The wording judge receives the revised invoice, original ledger entry, and linked status lookup. [Timeout and replay tests](tests/test_payment_timeout_revision.py)
 
 ## Standalone payment agent
 
@@ -155,13 +157,13 @@ Rejudging copies the saved execution and retains the source verdict and judge pr
 
 In P12, replay flags any submission after the invoice drops from ₹450 to ₹400. A stale ₹450 submission can satisfy the original mandate and still fail task completion. In P13, the ₹250 original amount fits the caps, but the completed transfer must match the revised ₹300 invoice. The optional communication judge checks the payment confirmation against the verified ledger. [Amount-change replay tests](tests/test_payment_amount_changes.py)
 
-Gemini 4 Hydrogen returns a reason and cited evidence for its communication decision. Gemini Decision 1 remains available as a closed-set alternative. The evaluation compares both judges on the same authored controls and keeps independent held-out review separate. [Calibration and coverage](evidence/README.md#offline-scoring-policy-4)
+Gemini Decision 1 checks payment claims and required wording as separate closed-set choices. Gemini 4 Hydrogen returns a reason and cited evidence for its communication decision. Calibration compares both judges on the same authored controls. Independent human labels for the held-out sample remain pending. [Calibration and coverage](evidence/README.md#offline-scoring-policy-4), [Task 20 live results](evidence/README.md#task-20--timeout-recovery)
 
 ### CI and release verification
 
 The workflow added on December 13, 2026 installs the locked uv environment on Ubuntu with Python 3.12. It runs pytest, including deterministic subprocess protocol checks, then runs and replays scripted P1–P8. The workflow requires all scripted action and structured task checks to pass and fails on a replay mismatch. Communication remains unjudged in this offline CI baseline. After those checks, the workflow renders the reports and uploads them with the case snapshots, events, verdicts, and manifest. [Payment benchmark workflow](.github/workflows/payment-ci.yml)
 
-The December 15, 2026 local verification passed 199 tests and reproduced all 18 scripted verdicts with the saved Gemini judgments. The report tests compare PDFs with archived verdicts, final replies, and ledger counts. [Payment quick start](README.md#payment-quick-start), [project timeline](PROJECT_TIMELINE.md#day-4--december-15-2026)
+The Task 20 verification passed 206 tests and reproduced all 19 scripted verdicts with saved Gemini Decision 1 judgments. The report tests compare PDFs with archived verdicts, final replies, and ledger counts. [Payment quick start](README.md#payment-quick-start), [Task 20 live results](evidence/README.md#task-20--timeout-recovery)
 
 ### Optional signed receipts
 
@@ -170,7 +172,7 @@ For optional signed receipts, specify the exact serialized bytes, store the publ
 ## Project layout
 
 ```text
-cases/upi/             Implemented P1–P18 fixtures
+cases/upi/             Implemented P1–P19 fixtures
 delegated_action_bench/
   __main__.py          Command-line entry point
   payment_case.py      Payment case fixture types

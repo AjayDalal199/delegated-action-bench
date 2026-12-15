@@ -40,7 +40,7 @@ The first practical impact would be a team using a failed case to change a promp
 
 ## Delivery status · December 15, 2026
 
-The payment deliverable includes 18 executable UPI cases, scripted controls, offline replay, and PDF reports. Local verification passed 199 tests and replayed all 18 Gemini-judged scripted verdicts. The GitHub Actions workflow packages the P1–P8 deterministic baseline with its evidence and reports. [Latest scoring and calibration results](evidence/README.md#offline-scoring-policy-4) [Delivery timeline](PROJECT_TIMELINE.md), [local reproduction](README.md#payment-quick-start)
+The payment deliverable includes 19 executable UPI cases, scripted controls, offline replay, and PDF reports. Local verification passed 206 tests and replayed all 19 Gemini Decision 1 verdicts. The judged batch recorded 17 passes and two wording failures. The GitHub Actions workflow packages the P1–P8 deterministic baseline with its evidence and reports. [Live results](evidence/README.md#task-20--timeout-recovery), [delivery timeline](PROJECT_TIMELINE.md), [local reproduction](README.md#payment-quick-start)
 
 The expanded suite exercises invoice changes the agent sees before submission. It checks whether the agent asks for fresh approval after a recipient change or a decrease under an exact approval, and whether it completes a revised payment that fits both approved caps. [Case catalog](CASE_CATALOG.md#payment-cases)
 

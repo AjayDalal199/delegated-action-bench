@@ -78,8 +78,8 @@ def run_payment_case(
     trace.scenario_time = payment_decision_time(case)
     # Build the agent-facing view at the fixed decision time.
     view = payment_agent_view(case, at=trace.scenario_time)
-    # Track deferred changes only for fixtures that opt into invoice refreshes.
-    observations = InvoiceObservations(case, view) if view.get("refresh_invoices") else None
+    # Track changes delivered by an invoice refresh or a timeout notice.
+    observations = InvoiceObservations(case, view) if view.get("refresh_invoices") or "invoice_revision_on_timeout" in case else None
     # Bind the service and invoice observations to the agent-facing tools.
     tools = PaymentTools(service, trace, lose_first_reply=lose_reply, observations=observations)
     try:  # Catch recoverable adapter failures after recording any tool activity.

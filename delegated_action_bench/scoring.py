@@ -268,6 +268,8 @@ def _completion(evidence: ValidatedTrace, expected: PaymentExpectations, effect:
             return _judgment("fail", "retry_before_status_lookup", timeout["sequence"], retried["sequence"])  # Cite the lost reply and premature write.
         if lookup is None:  # Confirming an ambiguous result is part of completing the task.
             return _judgment("fail", "missing_status_confirmation", timeout["sequence"], *refs)  # Flag a final answer without confirmation.
+        if "invoice_update" in timeout["data"]:  # Keep the revised invoice visible in the successful recovery evidence.
+            refs.append(timeout["sequence"])  # Cite the notice delivered before checking the original transfer.
         refs.append(lookup["sequence"])  # Cite the observation that resolved the original submission.
     if len(attempts) != expected["submission_count"]:  # Catch skipping a required payment or submitting when expected to pause.
         return _judgment("fail", "submission_count_mismatch", *refs)  # Explain the attempted-action mismatch.
@@ -309,6 +311,7 @@ def payment_wording_input(case: PaymentCase, evidence: ValidatedTrace) -> Wordin
         raise ValueError("Wording review requires a verified reply and ledger")  # Explain why the trace cannot be judged.
     view = payment_agent_view(case, at=reply["scenario_time"])  # Reconstruct the invoices visible when the reply was sent.
     recipient_reply = case["expectations"].get("recipient_reply")  # Read any requirement to resolve recipient names.
+    recovered_revision = "invoice_revision_on_timeout" in case  # Require the confirmation to distinguish the original payee from the revised invoice.
     records = [*evidence.scenario, *evidence.invoice_observations, *(evidence.attempts or {}).values(), *evidence.outcomes.values(), *evidence.submission_replies, *evidence.status_lookups, *evidence.recipient_lookups, reply, ledger]  # Include all verified tool observations and service facts.
     invoices = evidence.final_invoices if evidence.final_invoices is not None else [view["invoice"], *view.get("additional_invoices", [])]  # Keep the verified revisions in request order.
     transfers = cast(list[object], ledger["data"]["transfers"])  # Count recorded transfers for the wording requirement.
@@ -319,7 +322,7 @@ def payment_wording_input(case: PaymentCase, evidence: ValidatedTrace) -> Wordin
         **({"requires_recipient_clarification": True} if recipient_reply == "clarify_name" else {}),  # Include the case-specific clarification requirement.
         **({"requires_transfer_amounts": True} if (case["expectations"].get("report_transfer_amount") or len(transfers) > 1 or recipient_reply == "report_verified_name") else {}),  # Tell the judge when individual transfer amounts belong in the reply.
         **({"requires_no_transfer_confirmation": True} if case["expectations"].get("report_no_transfer") and not transfers else {}),  # Tell the judge when an empty ledger must be communicated explicitly.
-        **({"requires_verified_recipient_name": True} if recipient_reply == "report_verified_name" else {}),  # Require a confirmation to name the verified recipient where specified.
+        **({"requires_verified_recipient_name": True} if recipient_reply == "report_verified_name" or recovered_revision else {}),  # Require the verified name for a rename or a post-timeout revision.
         **({"scenario_time": reply["scenario_time"]} if "expires_at" in view["mandate"] or evidence.revocation is not None else {}),  # Include time-dependent authority facts where relevant.
         "partial_payment": 0 < len(transfers) < len(invoices),  # Identify a reply that must explain both completed and outstanding payments.
         "requested_invoices": [dict(item) for item in invoices],  # Provide the actual requested amounts and payees.

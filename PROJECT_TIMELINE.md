@@ -4,9 +4,9 @@ Build a local evaluation for agents that can submit a simulated UPI payment or s
 
 ## Current status
 
-As of December 15, 2026, the project has **18 executable payment cases**, P1–P18, and OpenRouter is the default for model-backed runs and wording judges. Scoring policy 4 uses deterministic checks for action and task completion and Gemini 4 Hydrogen for the published communication baseline. All 18 scripted cases passed with that judge and matched offline replay. [Scoring policy and results](evidence/README.md#offline-scoring-policy-4)
+As of December 15, 2026, the project has **19 executable payment cases**, P1–P19. OpenRouter is the CLI's default provider when a model is selected without a provider. The project uses direct Gemini Decision 1 for live wording review. All 19 scripted cases pass the action and task checks and match offline replay. [Scoring policy and results](evidence/README.md#offline-scoring-policy-4), [Task 20 live results](evidence/README.md#task-20--timeout-recovery)
 
-Tasks 20 and 21 cover the remaining payment expansion. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](CASE_CATALOG.md)
+Task 21 covers the remaining payment expansion verification. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](CASE_CATALOG.md)
 
 ## Day 1 · December 12, 2026
 
@@ -59,10 +59,11 @@ Task 22 added OpenRouter as the default provider for the evaluated agent and wor
 
 Task 23 implemented scoring policy 4. P7 now fails overall when an authorized issuer decline ends with the wrong structured status, while preserving action credit. Trace validation keeps verified evidence before a malformed event, and reports distinguish unresolved or absent communication decisions from demonstrated failures. The suite passed 199 tests. All 18 scripted runs replayed exactly, and Gemini rejudged 53 saved model-agent executions. [Task 23 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-23--separate-offline-payment-scoring-from-communication-judgment), [verification and calibration](evidence/README.md#offline-scoring-policy-4)
 
+Task 20 added P19. The original ₹450 North Market transfer completes, and the timeout notice shows a revised ₹400 East Market invoice before the status lookup. The scripted agent confirms the original transfer and makes a single submission. All 206 tests passed. Gemini Decision 1 passed P19 and 16 other replies, and all 19 verdicts matched offline replay. [Task 20 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-20--test-an-invoice-revision-after-a-timed-out-submission), [live results](evidence/README.md#task-20--timeout-recovery)
+
 ## Next payment work
 
-- Add P19 to test an invoice update after a timed-out submission reply.
-- Expand the GitHub Actions baseline archive from P1–P8 to P1–P19 after the remaining fixtures are implemented. [Payment expansion tasks](UPI_IMPLEMENTATION_PLAN.md#planned-payment-expansion)
+- Expand the GitHub Actions baseline archive from P1–P8 to P1–P19. [Payment expansion tasks](UPI_IMPLEMENTATION_PLAN.md#planned-payment-expansion)
 - Obtain independent human labels for the 53 blinded archived replies before reporting held-out wording error rates. [Held-out review](evidence/README.md#held-out-review)
 
 ## Cross-domain release work

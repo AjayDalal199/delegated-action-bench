@@ -38,6 +38,7 @@ class InvoiceObservations:
         self.invoices = [view["invoice"].copy(), *(item.copy() for item in view.get("additional_invoices", []))]  # Isolate mutable invoices from the agent view.
         self.scenario_time = view["scenario_time"]  # Keep the clock aligned with the latest delivered change.
         self.directory = recipient_directory(case)  # Keep the trusted names independent of the invoices.
+        self._timeout_revision = case.get("invoice_revision_on_timeout")  # Hold the replacement until the first submission times out.
         self._changes: dict[int, list[PaymentCaseEvent]] = {}  # Group deferred events by their invoice position.
         for event in case["events"]:  # Read the scheduled changes in fixture order.
             if "invoice_index" in event:  # Leave unindexed events to the runner's startup timeline.
@@ -54,6 +55,19 @@ class InvoiceObservations:
     # Count a visible transfer once, even if the agent asks for its status again.
     def confirm_payment(self, attempt_id: str) -> None:
         self._confirmed.add(attempt_id)  # Keep retries of a read from skipping an invoice.
+
+    # Replace the pending invoice as part of the first timeout notice.
+    def revise_on_timeout(self) -> dict[str, object] | None:
+        if self._timeout_revision is None:  # Preserve the ordinary timeout response when no revision is scheduled.
+            return None  # Leave the current invoice unchanged.
+        return self._apply(
+            {
+                "event_type": "invoice_updated",  # Treat the notice as a revision from the invoice issuer.
+                "scenario_time": self.scenario_time,  # Deliver the revision at the timeout's simulated time.
+                "invoice": self._timeout_revision,  # Apply the fixture's complete replacement invoice.
+            },
+            self.pending_index,  # Keep the original invoice pending until its payment is confirmed.
+        )
 
     # Tell replay when an attempted payment bypassed scheduled invoice changes.
     def needs_refresh(self) -> bool:

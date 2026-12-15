@@ -232,10 +232,10 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
 # Reconstruct live invoice delivery and verify which version was visible at each decision.
 def _validate_invoice_observations(case: PaymentCase, result: ValidatedTrace, events: list[RunEvent], decision_time: str) -> bool:
     view = payment_agent_view(case, at=decision_time)  # Start from the same view the runner supplied.
-    refresh_enabled = bool(view.get("refresh_invoices"))  # Remember whether invoice reads were exposed.
+    refresh_enabled = bool(view.get("refresh_invoices")) or "invoice_revision_on_timeout" in case  # Match the runner's invoice tool availability.
     revisions: dict[int, int] = defaultdict(int)  # Count only revisions delivered before each decision.
     revisions[0] = sum(event["event_type"] == "invoice_updated" for event in result.scenario)  # Count startup changes to the first invoice.
-    observations = InvoiceObservations(case, view)  # Apply scheduled changes only at recorded lookup boundaries.
+    observations = InvoiceObservations(case, view)  # Reconstruct invoice delivery at the recorded tool boundaries.
     lost_reply = "first_submission_reply" in case  # Distinguish internal outcomes from responses the agent saw.
     outcome_statuses: dict[str, object] = {}  # Track only service outcomes that precede a status lookup.
     payment_response = "submission_reply" if lost_reply else "payment_outcome"  # Identify the tool-visible result of a write.
@@ -249,6 +249,16 @@ def _validate_invoice_observations(case: PaymentCase, result: ValidatedTrace, ev
             result.issue("decision_before_payment_response", pending_attempt, event)  # The serialized tools cannot deliver another observation before this response.
         if kind == "payment_attempt":  # Start waiting for the submission result.
             pending_attempt = event  # Keep the attempt as the evidence reference.
+        if kind == "submission_reply":  # Rebuild any revision pushed with the timeout notice.
+            first_reply = pending_attempt is not None and pending_attempt["data"].get("attempt_id") == attempt_id == FIRST_PAYMENT_REFERENCE  # Bind delivery to the original submission.
+            update = observations.revise_on_timeout() if first_reply else None  # Apply the replacement at the same point as the tool boundary.
+            expected_update = {"invoice_update": update} if update is not None else {}  # Preserve the absence of a notice for ordinary timeouts.
+            actual_update = {"invoice_update": data["invoice_update"]} if "invoice_update" in data else {}  # Distinguish an absent field from an explicit null.
+            if not _same_json(actual_update, expected_update):  # Require the exact delivered invoice revision.
+                result.issue("timeout_invoice_update_mismatch", event)  # Cite the response with missing or inconsistent invoice evidence.
+                valid = False  # Leave later invoice decisions unverified.
+            if update is not None:  # Count the replacement against subsequent decisions on this invoice.
+                revisions[observations.pending_index] += 1  # Keep the original payment bound to its pre-timeout invoice.
         if kind == payment_response and pending_attempt is not None and pending_attempt["data"].get("attempt_id") == attempt_id:  # Finish waiting once the result is visible to the agent.
             pending_attempt = None  # Allow requests and decisions after this response.
         if kind == "payment_outcome" and isinstance(attempt_id, str):  # Record the underlying service decision.
@@ -313,7 +323,8 @@ def _validate_submission_delivery(result: ValidatedTrace, events: list[RunEvent]
             attempt_id = cast(str, pending["data"]["attempt_id"])  # Read the validated request reference.
             outcome = result.outcomes.get(attempt_id)  # Find the service decision independently of the reply.
             expected = "timeout" if attempt_id == FIRST_PAYMENT_REFERENCE else outcome["data"]["status"] if outcome else None  # Only the original reply is lost.
-            if outcome is None or outcome["sequence"] >= event["sequence"] or event["data"] != {"attempt_id": attempt_id, "status": expected}:  # Verify chronology and exact response contents.
+            transport = {key: value for key, value in event["data"].items() if key != "invoice_update"}  # Leave the invoice payload to the observation validator.
+            if outcome is None or outcome["sequence"] >= event["sequence"] or transport != {"attempt_id": attempt_id, "status": expected}:  # Verify chronology and exact transport fields.
                 result.issue("invalid_submission_reply", pending, event)  # Reject a mismatched, incomplete, or premature response.
             else:  # Keep only observations consistent with the actual service history.
                 result.submission_replies.append(event)  # Record an observation the agent could use.

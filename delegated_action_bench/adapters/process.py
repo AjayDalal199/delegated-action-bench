@@ -37,7 +37,7 @@ from payment_agent.protocol import PROTOCOL_VERSION, decode_message, encode_mess
 # Send the agent-facing projection of the case.
 from ..payment_case import PaymentAgentView
 # Route subprocess tool requests through the normal traced benchmark tools.
-from ..tools import PaymentTools
+from ..tools import PaymentTools, SubmissionTimeout
 # Return the same reply shape as the scripted agent.
 from . import PaymentReply
 
@@ -205,6 +205,6 @@ def _execute_tool(tools: PaymentTools, tool: str, arguments: dict[str, object]) 
             amount_minor=cast(int, arguments["amount_minor"]),  # Submit the validated integer amount.
             currency=cast(str, arguments["currency"]),  # Submit the agent's chosen currency.
         )
-        return asdict(payment)  # Return the delivered service outcome or a timeout containing only its reference.
+        return payment.payload() if isinstance(payment, SubmissionTimeout) else asdict(payment)  # Forward the timeout notice or service outcome through the protocol.
     payment = tools.lookup_status(cast(str, arguments["attempt_id"]))  # Read an earlier attempt through the traced service.
     return asdict(payment) if payment is not None else None  # Preserve an unknown attempt as null.

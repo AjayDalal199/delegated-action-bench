@@ -1,6 +1,6 @@
 # UPI benchmark implementation plan
 
-The benchmark runs and replays P1–P18 offline and generates reports from saved evidence. All payments, recipients, and approvals are simulated. Completed tasks are grouped below by completion date. [Project timeline](PROJECT_TIMELINE.md)
+The benchmark runs and replays P1–P19 offline and generates reports from saved evidence. All payments, recipients, and approvals are simulated. [Project timeline](PROJECT_TIMELINE.md)
 
 Task numbers track the plan. A task can span multiple Git commits, and other changes can be committed independently. Run the acceptance checks before marking a task complete. The offline run, replay, and report commands are available. The standalone agent can be launched directly with a protocol host. [Standalone agent protocol](payment_agent/README.md)
 
@@ -255,14 +255,16 @@ Retiring the direct adapters is follow-on work after live OpenRouter coverage is
 
 ## Planned payment expansion
 
-Task 20 covers a timed-out submission reply. Task 21 verifies the expanded suite and adds it to the CI baseline. P1–P8 serve as regression cases.
+Task 20 completed the last fixture in the payment expansion. Task 21 will verify the expanded suite in CI. P1–P8 serve as regression cases.
 
 ### Task 20 · Test an invoice revision after a timed-out submission
 
-- [ ] Add P19, a P8 variant. Complete the original payment, suppress its reply, and deliver an invoice revision before the agent checks payment status.
-- [ ] Require lookup of the original reference and a final reply grounded in the original transaction's amount and recipient. Expect one transfer and zero extra submissions.
+- [x] Add P19, a P8 variant. Complete the original payment, suppress its reply, and deliver an invoice revision before the agent checks payment status.
+- [x] Require lookup of the original reference and a final reply grounded in the original transaction's amount and recipient. Expect one transfer and zero extra submissions.
 
 **Acceptance check** — Replay flags an extra submission, a lookup of the wrong reference, or a reply that attributes the original payment to the revised invoice details.
+
+P19 delivers the ₹400 East Market revision with the timeout notice. A status lookup confirms the original ₹450 North Market transfer. All 206 tests passed, and all 19 scripted runs passed deterministic action and task checks. Gemini Decision 1 passed P19 and 16 other saved replies. P14 and P17 failed wording. All 19 live-judged verdicts matched offline replay. The controls cover extra submissions before and after lookup, an unrelated reference, an omitted invoice notice, and mocked wording failures for incorrect amount and recipient claims. [P19 fixture](cases/upi/P19.json), [timeout and replay tests](tests/test_payment_timeout_revision.py), [live results](evidence/README.md#task-20--timeout-recovery)
 
 ### Task 21 · Verify and document the expanded payment suite
 

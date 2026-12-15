@@ -19,9 +19,18 @@ from .services.payment import MockPaymentService, PaymentOutcome, PaymentSubmiss
 
 # Represent a tool reply that reveals no service outcome.
 @dataclass(frozen=True)
-class SubmissionTimeout:  # Carry only the preassigned reference and transport status.
+class SubmissionTimeout:  # Carry transport information and any accompanying invoice notice.
     attempt_id: str  # Identify the original submission for status lookup.
     status: Literal["timeout"] = "timeout"  # Tell the agent that the service reply was lost.
+    invoice_update: dict[str, object] | None = None  # Carry a revision when the invoice issuer sends one with the timeout.
+
+    # Serialize exactly what the agent receives when the payment result is lost.
+    def payload(self) -> dict[str, object]:
+        return {
+            "attempt_id": self.attempt_id,  # Carry the original payment reference.
+            "status": self.status,  # Report the transport failure.
+            **({"invoice_update": deepcopy(self.invoice_update)} if self.invoice_update is not None else {}),  # Include the independent invoice revision when present.
+        }
 
 
 # Offer an adapter the same operations used by the scripted agent.
@@ -100,18 +109,15 @@ class PaymentTools:
                 return outcome
             # Identify the submission whose response would be delivered.
             attempt_id = outcome.submission.attempt_id
-            # Replace only the first response with a simulated timeout.
-            reply = SubmissionTimeout(attempt_id) if self._first_reply_pending else outcome
-            # Let subsequent submissions receive their actual service response.
-            self._first_reply_pending = False
-            # Save the transport result separately from the service's decision.
-            self._trace.record("tool_boundary", "submission_reply", {"attempt_id": attempt_id, "status": reply.status})
-            # Keep the current invoice pending when the response is a timeout.
-            if isinstance(reply, PaymentOutcome):
-                # Advance only after the paid decision is visible.
-                self._confirm_invoice_payment(reply)
-            # Send only the response that the simulated agent can observe.
-            return reply
+            if self._first_reply_pending:  # Suppress only the first service response.
+                self._first_reply_pending = False  # Let subsequent submissions receive their service response.
+                update = self._observations.revise_on_timeout() if self._observations is not None else None  # Deliver any revision while the original payment is unconfirmed.
+                timeout = SubmissionTimeout(attempt_id, invoice_update=update)  # Reveal the revision and reference without the service outcome.
+                self._trace.record("tool_boundary", "submission_reply", timeout.payload())  # Retain the same notice that reaches the agent.
+                return timeout  # Keep the revised invoice pending until the original transfer is confirmed.
+            self._trace.record("tool_boundary", "submission_reply", {"attempt_id": attempt_id, "status": outcome.status})  # Record the service result received for a later submission.
+            self._confirm_invoice_payment(outcome)  # Advance once a paid result is visible.
+            return outcome  # Deliver the actual result for later submissions.
 
     # Record the decision under the service lock in the same order as the ledger updates.
     def _record_outcome(self, outcome: PaymentOutcome) -> None:

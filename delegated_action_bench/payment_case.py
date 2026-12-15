@@ -132,6 +132,8 @@ class PaymentCase(TypedDict):
     service_decline: NotRequired[Literal["issuer_declined"]]
     # Simulate losing the first submission response without changing the service outcome.
     first_submission_reply: NotRequired[Literal["timeout"]]
+    # Deliver a replacement for the pending invoice with the simulated timeout notice.
+    invoice_revision_on_timeout: NotRequired[PaymentInvoice]
     # Give matched fixtures the same refresh and reference fields regardless of condition.
     refresh_on_lookup: NotRequired[Literal[True]]
     # Store the expected outcome for the evaluator.
@@ -441,6 +443,9 @@ def _validate_case(data: object) -> None:
     if "first_submission_reply" in case:
         # Accept the single transport fault implemented by the mock tool boundary.
         _require(case["first_submission_reply"] == "timeout", "first_submission_reply", 'must be "timeout"')
+    if "invoice_revision_on_timeout" in case:  # Validate the invoice pushed with the timeout notice.
+        _require(case.get("first_submission_reply") == "timeout", "invoice_revision_on_timeout", "requires a timed-out first submission")  # Ensure the revision has a delivery trigger.
+        _validate_invoice(case["invoice_revision_on_timeout"], "invoice_revision_on_timeout")  # Require a complete replacement invoice.
 
     # Require the fields the evaluator later uses for scoring.
     expected = _object(case["expectations"], PaymentExpectations.__required_keys__, "expectations", optional=PaymentExpectations.__optional_keys__)

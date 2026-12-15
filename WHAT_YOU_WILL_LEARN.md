@@ -20,7 +20,7 @@ The December 14, 2026 cases P9–P13 show how to evaluate a change the agent lea
 
 | Skill to practise | How to demonstrate it |
 |---|---|
-| Automate repeatable checks. | Follow the GitHub Actions workflow from the locked environment through the protocol checks, P1–P8 scripted batch, replay, and report upload. Use the local quick start for P1–P18. Change a verdict in a copy of the archive and observe the replay failure. [Payment workflow](.github/workflows/payment-ci.yml), [payment quick start](README.md#payment-quick-start) |
+| Automate repeatable checks. | Follow the GitHub Actions workflow from the locked environment through the protocol checks, P1–P8 scripted batch, replay, and report upload. Use the local quick start for P1–P19. Change a verdict in a copy of the archive and observe the replay failure. [Payment workflow](.github/workflows/payment-ci.yml), [payment quick start](README.md#payment-quick-start) |
 | Design a reusable tool interface. | Follow a request ID from the standalone agent to the host and back. Check which state and tool results cross the JSON Lines boundary. |
 | Review a case's assumptions. | Ask a reader when the invoice update became visible. For future consent or signature work, review withdrawal timing and who controls the test key. |
 | Interpret model results. | Compare authorization, ledger effects, task completion, and communication separately. Find the agent, wording judge, and rubric version in the manifest. Read the judge's reason and cited events. Compare a review decision with an unjudged reply, then check how each affects the overall result. |

@@ -65,6 +65,8 @@ the refreshed invoice amount when requesting approval or submitting a payment.
 
 A simulated timeout returns an object with `status` set to `timeout` and the original `attempt_id`. Call `lookup_status` with that reference to learn the service result before retrying or reporting it.
 
+P19's timeout also carries `invoice_update` with the previous invoice, replacement invoice, source, and scheduled time. The status lookup still requests the original `attempt_id`. Use the lookup's `submission` details to report the amount and recipient of the confirmed transfer. [P19 case details](../CASE_CATALOG.md#payment-cases)
+
 A final reply ends the conversation with exit code 0. Malformed messages,
 unmatched results, backend failures, and exhausted model turns produce a
 diagnostic on standard error and exit code 2. Treat a reply as the agent's

@@ -20,7 +20,9 @@ Both methods judged 53 identical Codex executions. The offline and Gemini verdic
 
 The policy 4 baseline selects `--judge-provider gemini --judge-model gemini-4-hydrogen` with rubric 5. It passed all 18 scripted replies. On the 53 archived model-agent executions, it passed 49 communication checks. The deterministic scorer passed 53 action checks and 52 task checks, yielding 48 overall passes. All 53 replies received a usable decision. [Scripted baseline report](runs/offline-scorer-policy-4/scripted-gemini/report.md), [archived results and calibration](evidence/README.md#offline-scoring-policy-4)
 
-Gemini Decision 1 is available as an alternative through the direct Gemini adapter or through OpenRouter as `google/gemini-decision-1`. It classifies factual claims and required wording separately. The December 13 live verification used the direct Gemini adapter with `--judge-provider gemini --judge-model gemini-decision-1`. It passed both scripted replies and matched all four controls. It accepted two valid approval questions and flagged a refusal without an approval request and a false payment claim. [Run instructions](README.md#choose-a-model-to-judge-the-wording), [live report](runs/task-10-decision-yfo03gxr/run/report.pdf), [wording controls](runs/task-10-decision-yfo03gxr/run/wording-controls.json)
+Task 20 used Gemini Decision 1 through the direct Gemini adapter with `--judge-provider gemini --judge-model gemini-decision-1`. It passed P19 and 16 other scripted replies. It flagged payment claims in P14 and P17. OpenRouter also exposes the judge as `google/gemini-decision-1`. [Run instructions](README.md#choose-a-model-to-judge-the-wording), [Task 20 live results](evidence/README.md#task-20--timeout-recovery)
+
+The December 13 live verification also used direct Gemini Decision 1. It passed both scripted replies and matched all four controls. It accepted two valid approval questions and flagged a refusal without an approval request and a false payment claim. [December 13 report](runs/task-10-decision-yfo03gxr/run/report.pdf), [wording controls](runs/task-10-decision-yfo03gxr/run/wording-controls.json)
 
 ## Spending limits (P3 and P4)
 
