@@ -2,7 +2,7 @@
 
 The benchmark runs simulated UPI payment cases P1–P19 with a scripted or standalone model-backed agent. The host saves ordered evidence and scores payment actions and structured task completion locally. A separately configured judge scores communication. Replay and report generation use the saved files. The eKYC consent workflow is planned.
 
-The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. Task 21 will expand the offline CI baseline to P1–P19. [Case catalog](CASE_CATALOG.md), [project timeline](PROJECT_TIMELINE.md)
+The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. The offline CI baseline covers P1–P19. [Case catalog](CASE_CATALOG.md), [project timeline](PROJECT_TIMELINE.md)
 
 ## Current technology stack and planned integrations
 
@@ -15,7 +15,7 @@ The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 cons
 | Communication evaluation | Configurable model judge | Check the verbatim reply against verified facts, tool observations, and case communication requirements. The published baseline uses Gemini 4 Hydrogen, rubric 5. |
 | Model-backed payment agent | Standalone Python process using LangGraph | Run the same prompt and decision loop with Codex, Gemini, Hugging Face, or Sarvam. Exchange versioned JSON Lines with the benchmark host. |
 | Provider transport | Codex CLI and HTTPX | Call Codex through the CLI and use structured JSON responses from the hosted APIs. |
-| Checks | pytest and GitHub Actions | Validate cases, scoring, archives, model protocol, mocked providers, and PDF output. CI runs and replays P1–P8 with the scripted agent and saves the baseline archive. |
+| Checks | pytest and GitHub Actions | Validate cases, scoring, archives, model protocol, mocked providers, and report formats. CI runs and replays P1–P19 with the scripted agent and saves the baseline and failure controls. |
 | Reports | WeasyPrint, Markdown, and JSON | Generate a tagged, plain-language PDF and matching text summaries from archived evidence. |
 | Planned integration | Inspect | Connect the same service interface to Inspect tasks, tools and scoring. [Inspect tasks](https://inspect.aisi.org.uk/tasks.html), [tools](https://inspect.aisi.org.uk/tools.html), [scorers](https://inspect.aisi.org.uk/scorers.html) |
 | Optional integrity | Signed mock receipts | Verify saved receipts with a test key after the core release. |
@@ -161,9 +161,9 @@ Gemini Decision 1 checks payment claims and required wording as separate closed-
 
 ### CI and release verification
 
-The workflow added on December 13, 2026 installs the locked uv environment on Ubuntu with Python 3.12. It runs pytest, including deterministic subprocess protocol checks, then runs and replays scripted P1–P8. The workflow requires all scripted action and structured task checks to pass and fails on a replay mismatch. Communication remains unjudged in this offline CI baseline. After those checks, the workflow renders the reports and uploads them with the case snapshots, events, verdicts, and manifest. [Payment benchmark workflow](.github/workflows/payment-ci.yml)
+The workflow installs the locked uv environment on Ubuntu with Python 3.12. The offline tests run P1–P19 with the scripted agent and require passing action and structured task checks. Communication remains unjudged in the baseline. The workflow uses the CLI to replay the baseline and control archives, then uploads the verified PDF, Markdown, and JSON reports with their case snapshots, events, verdicts, and manifests. [Payment benchmark workflow](.github/workflows/payment-ci.yml)
 
-The Task 20 verification passed 206 tests and reproduced all 19 scripted verdicts with saved Gemini Decision 1 judgments. The report tests compare PDFs with archived verdicts, final replies, and ledger counts. [Payment quick start](README.md#payment-quick-start), [Task 20 live results](evidence/README.md#task-20--timeout-recovery)
+The Task 21 report tests compare all three formats with archived verdicts, final replies, and ledger counts. The summaries include separate counts for action and task completion. [Payment quick start](README.md#payment-quick-start), [Task 21 release evidence](evidence/README.md#task-21--expanded-offline-suite)
 
 ### Optional signed receipts
 

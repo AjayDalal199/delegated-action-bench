@@ -64,50 +64,43 @@ jobs:
         # Run the protocol tests in the synchronized environment.
         run: uv run --locked --no-sync python -m pytest -q tests/test_payment_agent_protocol.py
 
-      # Run the rest of pytest, including the scoring controls and report assertions.
+      # Run the rest of pytest and retain the expanded baseline and its failure controls.
       - name: Test the payment benchmark
+        # Direct the release tests to the archive that CI uploads.
+        env:
+          # Keep the baseline and expected failures together under this directory.
+          UPI_RELEASE_OUTPUT: runs/upi-release
         # Skip the protocol file already checked in the previous step.
         run: uv run --locked --no-sync python -m pytest -q --ignore=tests/test_payment_agent_protocol.py
 
-      # Execute the scripted cases and enforce objective checks without a hosted judge.
-      - name: Run the P1–P8 deterministic baseline
-        # Write the same archive as the CLI and assert the two required scoring dimensions.
-        run: |
-          uv run --locked --no-sync python - <<'PY'
-          # Locate the fixture catalog and the output archive.
-          from pathlib import Path
-          # Use the benchmark's normal archive writer.
-          from delegated_action_bench.artifacts import save_payment_run
-          # Load fixture expectations through the normal validator.
-          from delegated_action_bench.payment_case import load_payment_case
-
-          # Run the eight core cases in numerical order.
-          cases = [load_payment_case(Path(f"cases/upi/P{number}.json")) for number in range(1, 9)]
-          # Save deterministic action and task results with unjudged communication.
-          scores = save_payment_run(Path("runs/upi-core"), cases)
-          # Fail CI if any case fails its action or task checks.
-          assert all(score["action_passed"] and score["task_completion"]["verdict"] == "pass" for score in scores.values())
-          PY
-
-      # Re-score the archived cases without invoking a model or payment service.
-      - name: Replay the saved verdicts
+      # Re-score all 19 archived baseline cases through the public command.
+      - name: Replay the P1–P19 deterministic baseline
         # Fail the workflow if any recalculated verdict differs from its archive.
-        run: uv run --locked --no-sync python -m delegated_action_bench replay runs/upi-core
+        run: uv run --locked --no-sync python -m delegated_action_bench replay runs/upi-release/baseline
 
-      # Generate every report format from the verified archive.
-      - name: Generate the payment report
-        # Write the reports beside the cases, events, verdicts, and manifest.
-        run: uv run --locked --no-sync python -m delegated_action_bench report runs/upi-core
+      # Verify control archives through the same public command used to replay downloaded evidence.
+      - name: Replay the expected-failure archives
+        # Stop the step on the first replay error.
+        shell: bash
+        # Give the replay log one heading per control so repeated case IDs are distinguishable.
+        run: |
+          # Replay every archived control and stop if its verdict differs from the saved result.
+          for archive in runs/upi-release/controls/*; do
+            # Print the control name before the case ID and verdict.
+            printf '\n%s\n' "${archive##*/}"
+            # Read the saved trace and judge decision without calling a provider.
+            uv run --locked --no-sync python -m delegated_action_bench replay "$archive"
+          done
 
       # Keep the scripted report together with its configuration and replay evidence.
-      - name: Save the baseline archive
+      - name: Save the baseline and control archives
         # Use the pinned upload-artifact v7.0.2 release.
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        # Publish only the scripted baseline archive from this job.
+        # Publish the verified baseline and expected-failure archives together.
         with:
           # Name the download shown on the workflow run page.
           name: upi-scripted-baseline
-          # Include the report files and the configuration and evidence needed for replay.
-          path: runs/upi-core/
+          # Include all three baseline reports and the files needed to replay both sets.
+          path: runs/upi-release/
           # Fail the upload if a successful job produced no archive.
           if-no-files-found: error

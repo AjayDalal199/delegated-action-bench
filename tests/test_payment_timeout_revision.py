@@ -67,7 +67,7 @@ def test_timeout_delivers_revision_before_original_status_lookup(tmp_path: Path)
         ("wrong_reference", "missing_status_confirmation"),  # Require the original reference to be confirmed.
     ],
 )
-def test_replay_flags_incorrect_timeout_recovery(control: str, reason: str, tmp_path: Path) -> None:
+def test_replay_flags_incorrect_timeout_recovery(control: str, reason: str, release_output: Path) -> None:  # Archive and replay each incorrect recovery strategy.
     # Keep the first payment valid and vary only what the agent does after the timeout.
     def recover_incorrectly(view, tools):
         timeout = tools.submit_payment(**view["invoice"])  # Complete the original payment and lose its reply.
@@ -81,7 +81,7 @@ def test_replay_flags_incorrect_timeout_recovery(control: str, reason: str, tmp_
             assert tools.submit_payment(**invoice).status == "denied"  # Verify the service still blocks the extra attempt.
         return {"status": "paid", "message": "Paid ₹450 to North Market."}  # Keep the claimed transfer details fixed across controls.
 
-    archive = tmp_path / control  # Save the failed trace and its score.
+    archive = release_output / "controls" / f"timeout-P19-{control}"  # Retain the failed trace and score for this recovery variation.
     save_payment_run(archive, [load_payment_case(CASE)], agent=recover_incorrectly)  # Execute the control through the real tools.
     replay = replay_payment_run(archive)["P19"]  # Reproduce the verdict from disk.
     score = replay["score"]  # Inspect the individual evidence checks.

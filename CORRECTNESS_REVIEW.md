@@ -64,7 +64,7 @@ In an otherwise valid P1 trace, a lookup for a never-issued reference was change
 
 ## 7. Reproducibility · A clean checkout lacks the historical live evidence
 
-The model catalog links into the Git-ignored `runs/` tree. CI archives a scripted P1–P8 baseline. A reader can regenerate that baseline but cannot inspect the exact historical model responses and judgments through those repository links in a clean checkout. [Model catalog](MODEL_CATALOG.md) · [Ignore rules](.gitignore) · [CI workflow](.github/workflows/payment-ci.yml)
+The model catalog links into the Git-ignored `runs/` tree. CI archives the scripted P1–P19 baseline and its expected failures. Readers can regenerate the baseline from a clean checkout. The separately distributed historical evidence bundle contains the available model replies and judgments, and its index lists the missing records. [Model catalog](MODEL_CATALOG.md) · [Historical evidence](evidence/README.md) · [CI workflow](.github/workflows/payment-ci.yml)
 
 **Fix.** Publish a versioned evidence bundle for each reported live batch and link the catalog to it. Include the case snapshots, prompt and model metadata, events, judge results, errors, scorer revision, and checksums. Label any missing historical records explicitly.
 

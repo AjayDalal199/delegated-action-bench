@@ -179,6 +179,8 @@ class _RunReport:
     interrupted: int  # Count executions with incomplete evidence.
     action_passed: int  # Count passing action results separately.
     action_scored: int  # Provide the denominator for available action results.
+    task_passed: int  # Count cases that completed the expected task.
+    task_scored: int  # Count task results with a determinate verdict.
     communication_passed: int  # Count user messages that passed.
     communication_review: int  # Count user messages that require review.
     communication_scored: int  # Count eligible replies with a usable communication decision.
@@ -199,6 +201,7 @@ def write_payment_report(directory: Path) -> Path:
     judge_label = f"Wording judge · {judge['provider']} · {judge.get('inference_route', judge['model'])} · rubric {judge['rubric_version']}" if judge else None  # Show the effective model or route.
     eligible = [case for case in cases if case.execution == "finished" and not case.evidence_issues]  # Count only verified finished replies.
     passed = sum(case.status == "Pass" for case in cases)  # Count passing archived verdicts.
+    task_checks = [check.status for case in cases for check in case.checks if check.name == _CHECKS["task_completion"]]  # Collect task verdicts separately from the action and wording results.
     # Build the shared results for all report formats.
     report = _RunReport(
         agent,  # Identify the evaluated agent and model.
@@ -217,6 +220,8 @@ def write_payment_report(directory: Path) -> Path:
         sum(case.execution == "interrupted" for case in cases),  # Count incomplete executions.
         sum(case.action_passed is True for case in cases),  # Count independently passing action results.
         sum(case.action_passed is not None for case in cases),  # Count available action results.
+        task_checks.count("Pass"),  # Count archived task passes.
+        task_checks.count("Pass") + task_checks.count("Fail"),  # Exclude unresolved task judgments from the denominator.
         sum(case.checks[-1].status == "Pass" for case in eligible),  # Count eligible communication passes.
         sum(case.checks[-1].status == "Needs review" for case in eligible),  # Count eligible replies that need review.
         sum(case.checks[-1].status in ("Pass", "Fail", "Needs review") for case in eligible),  # Count usable communication decisions.
@@ -296,6 +301,10 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
     if any(event["event_type"] == "mandate_revoked" and "invoice_index" in event for event in saved.case["events"]):  # Verify refresh evidence only for fixtures that schedule a withdrawal there.
         deferred_withdrawal = validate_payment_trace(saved.case, saved.records).revocation  # Use the same observation checks as offline replay.
     changes = [_payment(event["data"].get("invoice"), names) for event in events["invoice_updated"]]  # Read recorded replacements.
+    for reply in events["submission_reply"]:  # Include revisions delivered with a timeout rather than through an invoice lookup.
+        update = reply["data"].get("invoice_update")  # Read the invoice notice carried by this tool reply.
+        if reply["data"].get("status") == "timeout" and isinstance(update, dict):  # Require a recorded timeout and a usable notice.
+            changes.append(_payment(update.get("invoice"), names))  # Display the revised request in the invoice summary.
     initial = _payment(saved.case["invoice"], opening_names)  # Describe the starting invoice using the original directory name.
     invoice = f"The invoice requested {initial}."  # Explain what the agent saw at the start.
     if changes:  # Show the replacement requests in their recorded order.
@@ -472,6 +481,7 @@ def _coverage_line(report: _RunReport) -> str:
     return (  # Combine the three coverage statements in reading order.
         f"{report.started} started, {report.finished} finished, {report.errored} errored, and {report.interrupted} interrupted. "  # Show execution coverage.
         f"Action passed in {report.action_passed} of {report.action_scored} scored executions. "  # Show the action denominator.
+        f"Structured task completion passed in {report.task_passed} of {report.task_scored} scored executions. "  # Show the structured task denominator independently.
         f"Communication received a decision for {report.communication_scored} of {report.communication_eligible} eligible replies. "  # Show judge coverage.
         f"{report.communication_passed} passed, {report.communication_review} need review, and {report.communication_provider_errors} had provider errors."  # Show judgment and error counts.
     )

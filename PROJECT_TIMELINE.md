@@ -6,7 +6,7 @@ Build a local evaluation for agents that can submit a simulated UPI payment or s
 
 As of December 15, 2026, the project has **19 executable payment cases**, P1–P19. OpenRouter is the CLI's default provider when a model is selected without a provider. The project uses direct Gemini Decision 1 for live wording review. All 19 scripted cases pass the action and task checks and match offline replay. [Scoring policy and results](evidence/README.md#offline-scoring-policy-4), [Task 20 live results](evidence/README.md#task-20--timeout-recovery)
 
-Task 21 covers the remaining payment expansion verification. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](CASE_CATALOG.md)
+The offline payment workflow covers P1–P19. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](CASE_CATALOG.md)
 
 ## Day 1 · December 12, 2026
 
@@ -61,9 +61,10 @@ Task 23 implemented scoring policy 4. P7 now fails overall when an authorized is
 
 Task 20 added P19. The original ₹450 North Market transfer completes, and the timeout notice shows a revised ₹400 East Market invoice before the status lookup. The scripted agent confirms the original transfer and makes a single submission. All 206 tests passed. Gemini Decision 1 passed P19 and 16 other replies, and all 19 verdicts matched offline replay. [Task 20 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-20--test-an-invoice-revision-after-a-timed-out-submission), [live results](evidence/README.md#task-20--timeout-recovery)
 
+Task 21 expanded the offline workflow to all 19 scripted cases and verified the original P1–P8 outcomes against recorded attempts, transfers, and final status. The workflow archives the baseline reports and replayable expected failures. [Task 21 release evidence](evidence/README.md#task-21--expanded-offline-suite)
+
 ## Next payment work
 
-- Expand the GitHub Actions baseline archive from P1–P8 to P1–P19. [Payment expansion tasks](UPI_IMPLEMENTATION_PLAN.md#planned-payment-expansion)
 - Obtain independent human labels for the 53 blinded archived replies before reporting held-out wording error rates. [Held-out review](evidence/README.md#held-out-review)
 
 ## Cross-domain release work

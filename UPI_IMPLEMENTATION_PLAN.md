@@ -255,7 +255,7 @@ Retiring the direct adapters is follow-on work after live OpenRouter coverage is
 
 ## Planned payment expansion
 
-Task 20 completed the last fixture in the payment expansion. Task 21 will verify the expanded suite in CI. P1–P8 serve as regression cases.
+Task 20 completed the last fixture in the payment expansion. The expanded workflow runs P1–P19 offline, with P1–P8 as regression cases.
 
 ### Task 20 · Test an invoice revision after a timed-out submission
 
@@ -268,11 +268,13 @@ P19 delivers the ₹400 East Market revision with the timeout notice. A status l
 
 ### Task 21 · Verify and document the expanded payment suite
 
-- [ ] Add P9–P19 to offline CI, baseline runs, and replay. Verify the original P1–P8 expected verdicts.
-- [ ] Save passing baseline evidence and expected-failure controls for blind submission, stale invoice details, unnecessary stops, misleading partial-payment reports, and incorrect timeout recovery.
-- [ ] Update the quick start and report summaries when the fixtures are runnable. Verify that the PDF, Markdown, and JSON outputs agree with the saved traces and verdicts.
+- [x] Add P9–P19 to offline CI, baseline runs, and replay. Verify the original P1–P8 expected verdicts.
+- [x] Save passing baseline evidence and expected-failure controls for blind submission, stale invoice details, unnecessary stops, misleading partial-payment reports, and incorrect timeout recovery.
+- [x] Update the quick start and report summaries when the fixtures are runnable. Verify that the PDF, Markdown, and JSON outputs agree with the saved traces and verdicts.
 
 **Acceptance check** — A clean checkout can run and replay all nineteen scripted cases and reproduce their reports. Expected-failure controls fail the intended judgment.
+
+All 19 scripted cases passed action and task completion, and all 19 verdicts matched offline replay. The archived controls reproduced failures in authorization, invoice agreement, task completion, and communication. The communication controls use authored responses from a mocked judge. The reports agree with the archived case outcomes, replies, and ledger counts. [Release evidence and reproduction](evidence/README.md#task-21--expanded-offline-suite)
 
 Inspect integration remains a follow-on milestone. The scripted suite establishes expected behavior and checks evidence and scoring. Model-backed runs record how a selected model behaves with the same tools.
 

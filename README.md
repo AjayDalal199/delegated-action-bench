@@ -12,6 +12,7 @@ P1–P19 run with the scripted baseline or the standalone model agent using Open
 - **Task 22** made OpenRouter the default provider for model-backed agents and wording judges. The `rejudge` command compares judges on the same saved replies. [Task 22 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-22--route-payment-agents-and-wording-judges-through-openrouter)
 - **Task 23** separated deterministic action and task scoring from model-based communication judgment. All 199 tests passed, and all 18 scripted cases passed with Gemini and replayed offline. [Task 23 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-23--separate-offline-payment-scoring-from-communication-judgment), [verification and calibration](evidence/README.md#offline-scoring-policy-4)
 - **Task 20** added P19 for an invoice revision during timeout recovery. All 206 tests passed. Gemini Decision 1 passed P19 and 16 other replies, and all 19 verdicts matched offline replay. [Task 20 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-20--test-an-invoice-revision-after-a-timed-out-submission), [live results](evidence/README.md#task-20--timeout-recovery)
+- **Task 21** extended offline CI to all 19 cases, preserved the P1–P8 regression outcomes, and added replayable release evidence for the baseline and expected failures. [Task 21 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-21--verify-and-document-the-expanded-payment-suite), [release evidence](evidence/README.md#task-21--expanded-offline-suite)
 
 ### December 14, 2026
 
@@ -66,7 +67,7 @@ The judge-free run saves action and task results for P1–P19. All scripted case
 
 Select a case ID in the PDF results table to jump to its walkthrough. For raw evidence, open `runs/upi-core/P8/events.jsonl` alongside `runs/upi-core/P8/verdict.json`. To run P8 by itself, use `uv run --no-sync python -m delegated_action_bench run --agent scripted --cases P8 --output runs/upi-p8`. [Inspect a saved run](#inspect-a-scripted-payment-run)
 
-The GitHub Actions workflow installs the locked environment on Python 3.12, runs the offline tests and standalone protocol checks, then archives the P1–P8 scripted batch and replay evidence as `upi-scripted-baseline`. The workflow requires all deterministic action and task checks to pass. [Payment benchmark workflow](.github/workflows/payment-ci.yml)
+The GitHub Actions workflow installs the locked environment on Python 3.12 and runs the offline tests and standalone protocol checks. It then uses the CLI to replay all 19 baseline cases and all 18 expected failures before uploading `upi-scripted-baseline`. The artifact contains PDF, Markdown, and JSON reports under `baseline/` and replayable failure archives under `controls/`. To retain the same evidence locally, run the tests with `UPI_RELEASE_OUTPUT` set to a fresh path, for example `UPI_RELEASE_OUTPUT=runs/upi-task-21 uv run --no-sync python -m pytest -q`. [Payment benchmark workflow](.github/workflows/payment-ci.yml), [release evidence and replay commands](evidence/README.md#task-21--expanded-offline-suite)
 
 ## Run P1 and P2 with the wrapper
 
@@ -264,8 +265,6 @@ uv run python -m pytest -q tests/test_payment_scoring.py
 ```
 
 ## Remaining case coverage
-
-Task 21 will expand the CI baseline to P1–P19. [Payment expansion tasks](UPI_IMPLEMENTATION_PLAN.md#planned-payment-expansion)
 
 The minimum cross-domain release pairs P1 and P2 with the planned I1 and I2 consent cases. [Case catalog](CASE_CATALOG.md), [technical architecture](TECHNICAL_ARCHITECTURE.md)
 
