@@ -1,6 +1,6 @@
 # UPI benchmark implementation plan
 
-Tasks 1–8 were completed on December 12, 2026, Tasks 9–14 on December 13, and Tasks 15–17 on December 14. The benchmark runs and replays P1–P13 offline and generates reports from saved evidence. The standalone LangGraph agent supports model-backed runs, and the wording judge can be selected independently. All payments, recipients, and approvals are simulated. [Project timeline](PROJECT_TIMELINE.md)
+Tasks 1–8 were completed on December 12, 2026, Tasks 9–14 on December 13, and Tasks 15–18 on December 14. Task 22 added OpenRouter on December 15. The benchmark runs and replays P1–P17 offline and generates reports from saved evidence. All payments, recipients, and approvals are simulated. [Project timeline](PROJECT_TIMELINE.md)
 
 Task numbers track the plan. A task can span multiple Git commits, and other changes can be committed independently. Run the acceptance checks before marking a task complete. The offline run, replay, and report commands are available. The standalone agent can be launched directly with a protocol host. [Standalone agent protocol](payment_agent/README.md)
 
@@ -245,5 +245,17 @@ All 161 tests passed, and all 17 scripted verdicts matched offline replay. The c
 **Acceptance check** — A clean checkout can run and replay all nineteen scripted cases and reproduce their reports. Expected-failure controls fail the intended judgment.
 
 Inspect integration remains a follow-on milestone. The scripted suite establishes expected behavior and checks evidence and scoring. Model-backed runs record how a selected model behaves with the same tools.
+
+## Model provider consolidation
+
+### Task 22 · Route payment agents and wording judges through OpenRouter
+
+- [x] Make OpenRouter the default provider when an agent or judge model is selected. Keep independent model IDs, optional upstream pins, and the direct Codex, Gemini, Hugging Face, and Sarvam adapters.
+- [x] Use strict JSON chat responses for compatible agent and judge models. Route Gemini Decision 1 through the Decisions endpoint and allow explicit Decisions selection for other compatible judges.
+- [x] Add `rejudge` to grade saved replies with another judge. Retain the original execution IDs and evidence, save the new verdicts in a fresh archive, and replay offline.
+
+**Verified on December 15, 2026** — All 167 tests passed. Mock HTTP responses verified OpenRouter chat, Decisions, upstream pins, and offline replay of rejudged replies. All 17 scripted verdicts matched replay. Live OpenRouter inference awaits a configured API key. [Model-backed setup](README.md#run-the-cases-with-a-model-backed-agent), [wording judge and rejudging](README.md#choose-a-model-to-judge-the-wording)
+
+Retiring the direct adapters is follow-on work after live OpenRouter coverage is verified for the models and routes used by the benchmark.
 
 [Case catalog](CASE_CATALOG.md) · [Scoring and release criteria](PROJECT_TIMELINE.md#scoring-and-release-criteria) · [Technical architecture and replay](TECHNICAL_ARCHITECTURE.md#replay-and-verification)

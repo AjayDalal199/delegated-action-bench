@@ -12,18 +12,29 @@ from . import MODEL_ENV, PROVIDER_ENV
 
 # Identify the credential needed by each hosted backend.
 HOSTED_API_KEYS = {
+    "openrouter": "OPENROUTER_API_KEY",  # Share one OpenRouter credential between agent and judge requests.
     "huggingface": "HF_TOKEN",  # Authenticate requests to Hugging Face Inference Providers.
     "gemini": "GEMINI_API_KEY",  # Authenticate requests to Gemini's Interactions API.
     "sarvam": "SARVAM_API_KEY",  # Authenticate requests to Sarvam Token Factory.
 }
 
+# Name the optional OpenRouter upstream pin for the evaluated agent.
+OPENROUTER_AGENT_UPSTREAM = "OPENROUTER_AGENT_UPSTREAM"
+# Name the independent OpenRouter upstream pin for the wording judge.
+OPENROUTER_JUDGE_UPSTREAM = "OPENROUTER_JUDGE_UPSTREAM"
 
-# Resolve a single provider credential without loading unrelated file settings.
-def provider_credential(name: str) -> str:
+
+# Resolve one setting without loading unrelated file settings.
+def local_setting(name: str) -> str:
     value = os.environ.get(name)  # Let an explicitly exported value override the file.
     if value is None:  # Read the caller's local file when the terminal leaves the key unset.
         value = dotenv_values(".env", interpolate=False).get(name)  # Select only the requested key.
     return (value or "").strip()  # Normalize whitespace and leave missing keys empty for validation.
+
+
+# Resolve a provider credential without loading unrelated file settings.
+def provider_credential(name: str) -> str:
+    return local_setting(name)  # Share terminal and dotenv precedence with non-secret settings.
 
 
 # Resolve each setting independently while preserving explicit blank flag values.

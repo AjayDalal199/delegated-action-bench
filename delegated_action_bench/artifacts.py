@@ -105,9 +105,10 @@ def save_payment_run(
 
     agent_metadata: dict[str, object] = {"name": "scripted", "version": SCRIPTED_AGENT_VERSION}  # Describe the default behavior.
     if codex_model is not None:  # Resolve the original Python API to the standalone process.
-        if model is not None or provider != DEFAULT_PROVIDER:  # Reject conflicting configurations from programmatic callers.
+        if model is not None or provider not in (DEFAULT_PROVIDER, "codex"):  # Reject conflicting configurations from programmatic callers.
             raise ValueError("Use either codex_model or provider and model")  # Explain the two supported call forms.
-        model = codex_model  # Use the selected model with the default Codex provider.
+        provider = "codex"  # Preserve the provider selected by the legacy argument.
+        model = codex_model  # Use the selected Codex model.
     if agent is not None:  # Give an injected adapter its own provenance.
         if model is not None:  # Reject ambiguous adapter selection.
             raise ValueError("Use either a custom agent or a model")  # Identify the conflicting options.
@@ -174,15 +175,70 @@ def save_payment_run(
 
             options = {} if agent is None else {"agent": agent}  # Keep the runner's default adapter when unconfigured.
             trace = run_payment_case(fixture, sink=persist, run_id=entry["run_id"], **options)  # Record the case as it executes.
-        assessments: list[WordingAssessment] = []  # Collect the optional wording assessment.
-        judge = partial(_record_assessment, wording_judge, assessments) if wording_judge is not None else None  # Archive the same judgment used by scoring.
-        score = score_payment_trace(archived_case, trace, wording_judge=judge)  # Score the independently recorded evidence.
-        if assessments:  # Preserve the judge output even when deterministic scoring takes priority.
-            entry["wording_assessment"] = assessments[0]  # Add the assessment to the archive index.
-            _write_json(manifest_path, manifest)  # Publish the assessment before the final verdict.
-        _write_json(directory / "verdict.json", score)  # Publish this score before starting the next case.
-        scores[case_id] = score  # Include saved results in the terminal summary.
+        scores[case_id] = _save_verdict(manifest_path, manifest, entry, archived_case, trace, wording_judge)  # Finalize the case and include its verdict in the summary.
     return scores  # Return the already saved verdicts.
+
+
+# Apply another wording judge to the same saved executions in a new archive.
+def rejudge_payment_run(directory: Path, output: Path, wording_judge: WordingJudgeConfig) -> dict[str, PaymentScore]:
+    archived = load_archived_payment_run(directory)  # Read and validate the original case snapshots and traces.
+    output.mkdir()  # Reserve a new archive without overwriting the source or another run.
+    entries: list[_SavedCase] = []  # Publish each copied case with its original execution ID.
+    manifest_path = output / "manifest.json"  # Locate the index for the newly judged batch.
+    # Build a new archive index linked to the existing executions.
+    manifest = {
+        "schema_version": _FORMAT_VERSION,  # Retain the archive layout used by offline replay.
+        "benchmark_version": archived.benchmark_version,  # Retain the version that produced the original trace.
+        "scoring_version": _SCORING_VERSION,  # Record the scorer used for the new verdicts.
+        "agent": archived.agent,  # Preserve the evaluated agent's original identity.
+        "wording_judge": wording_judge.metadata(),  # Record the independently selected new judge.
+        "selected_case_count": len(archived.cases),  # Count the available executions selected for rejudging.
+        "cases": entries,  # Include each case after its evidence has been copied.
+    }
+    _write_json(manifest_path, manifest)  # Make the new archive discoverable before sending any judge requests.
+    scores: dict[str, PaymentScore] = {}  # Collect the new verdicts for the command summary.
+    for saved in archived.cases:  # Judge each original execution without invoking the evaluated agent.
+        case_id = saved.case["case_id"]  # Identify the fixture and new case directory.
+        case_dir = output / case_id  # Keep the same per-case artifact paths.
+        case_dir.mkdir()  # Reserve the directory for the copied evidence.
+        fixture = case_dir / "case.json"  # Write the previously validated fixture snapshot.
+        _write_json(fixture, saved.case)  # Preserve the expectations used by the original execution.
+        with (case_dir / "events.jsonl").open("x", encoding="utf-8", newline="\n") as events:  # Save the original observations in order.
+            for record in saved.records:  # Copy each parsed record from the source trace.
+                events.write(json.dumps(record, ensure_ascii=False) + "\n")  # Keep the same event data and run identity.
+            events.flush()  # Flush copied evidence before registering the case.
+            os.fsync(events.fileno())  # Preserve the copied trace if rejudging is interrupted.
+        # Record the copied fixture and its original execution identity.
+        entry: _SavedCase = {
+            "case_id": case_id,  # Index the copied case.
+            "case_schema_version": saved.case["schema_version"],  # Preserve the fixture format.
+            "case_sha256": sha256(fixture.read_bytes()).hexdigest(),  # Bind the index to this fixture snapshot.
+            "run_id": saved.run_id,  # Pair the new judgment with the same execution.
+            **({"retry_of": saved.retry_of} if saved.retry_of else {}),  # Preserve any original retry linkage.
+        }
+        entries.append(entry)  # Register the evidence before invoking the new judge.
+        _write_json(manifest_path, manifest)  # Publish a replayable evidence prefix for interrupted rejudging.
+        scores[case_id] = _save_verdict(manifest_path, manifest, entry, saved.case, saved.records, wording_judge)  # Judge the copied reply and finalize the verdict.
+    return scores  # Return the results while leaving the source archive intact.
+
+
+# Score the same way for a fresh execution and an existing trace.
+def _save_verdict(
+    manifest_path: Path,  # Supply the index that owns this case.
+    manifest: dict[str, object],  # Supply the in-memory index for publishing updates.
+    entry: _SavedCase,  # Supply the case entry that will hold its assessment.
+    case: PaymentCase,  # Supply the verified fixture snapshot.
+    records: Sequence[object],  # Supply the observations being scored.
+    wording_judge: WordingJudgeConfig | None,  # Select local rules or the configured model.
+) -> PaymentScore:
+    assessments: list[WordingAssessment] = []  # Hold the assessment returned for this reply.
+    judge = partial(_record_assessment, wording_judge, assessments) if wording_judge is not None else None  # Capture the response used by the scorer.
+    score = score_payment_trace(case, records, wording_judge=judge)  # Apply the scoring rules to the original evidence.
+    if assessments:  # Preserve any model or provider result received during scoring.
+        entry["wording_assessment"] = assessments[0]  # Bind the assessment to the case in the manifest.
+        _write_json(manifest_path, manifest)  # Publish the assessment before the final verdict.
+    _write_json(manifest_path.parent / entry["case_id"] / "verdict.json", score)  # Write the final verdict for replay and reporting.
+    return score  # Return the verdict used in the command summary.
 
 
 # Read a run's files and score its original evidence against its original expectations.

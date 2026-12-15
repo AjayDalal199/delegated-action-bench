@@ -9,6 +9,9 @@ from pathlib import Path
 # Reproduce opaque identifiers without encoding the condition.
 from uuid import NAMESPACE_URL, uuid5
 
+# Use the same default model provider as the main benchmark.
+from payment_agent import DEFAULT_PROVIDER
+
 # Use the same durable writer as the main benchmark.
 from .artifacts import save_payment_run
 # Construct typed fixtures and compare their actual starting views.
@@ -55,7 +58,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)  # Explain the matched evaluation in CLI help.
     parser.add_argument("output", type=Path)  # Give each evaluation its own archive directory.
     parser.add_argument("--trials", type=int, default=3)  # Repeat each condition within every held-out block.
-    parser.add_argument("--provider", default="codex")  # Use the same provider in all trials.
+    parser.add_argument("--provider", default=DEFAULT_PROVIDER)  # Use the main benchmark's default when a model is supplied.
     parser.add_argument("--model")  # Use the offline scripted control by default.
     args = parser.parse_args()  # Read the selected settings once.
     if args.trials < 1:  # Require at least one run of every condition.

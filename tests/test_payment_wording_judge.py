@@ -47,6 +47,7 @@ def _with_message(path: Path, text: str, *, status: str = "approval_required") -
 @pytest.mark.parametrize(
     ("provider", "model", "key", "route"),  # Cover each hosted provider and Hugging Face routing.
     [
+        ("openrouter", "google/gemini-4-hydrogen-20261112", "OPENROUTER_API_KEY", "google/gemini-4-hydrogen-20261112"),  # Exercise chat-based wording on the default judge provider.
         ("gemini", "gemini-small", "GEMINI_API_KEY", "gemini-small"),  # Exercise Gemini's Interactions schema.
         ("huggingface", "Qwen/Qwen3.5-9B", "HF_TOKEN", "Qwen/Qwen3.5-9B:deepinfra"),  # Exercise the default Hugging Face route.
         ("sarvam", "qwen38-27b", "SARVAM_API_KEY", "qwen38-27b"),  # Exercise Sarvam's structured reasoning setting.
@@ -71,9 +72,12 @@ def test_wording_cli_and_offline_replay(  # Verify the normal CLI using one sele
         if provider == "gemini":  # Inspect the Gemini interaction fields.
             context = json["input"]  # Read the untrusted evidence payload.
             schema = json["response_format"]["schema"]  # Read the judge's JSON Schema.
-        else:  # Inspect the chat-completions fields used by the other two providers.
+        else:  # Inspect the chat-completions fields used by the other providers.
             context = json["messages"][1]["content"]  # Read evidence from the user message.
             schema = json["response_format"]["json_schema"]["schema"]  # Read the same wording schema.
+        if provider == "openrouter":  # Verify that OpenRouter chat uses the independent wording route.
+            assert url == "https://openrouter.ai/api/v1/chat/completions"  # Use chat for a general-purpose judge model.
+            assert json["provider"] == {"only": ["google-ai-studio"], "allow_fallbacks": False, "require_parameters": True}  # Pin the judge independently of the agent.
         assert set(schema["required"]) == {"verdict", "reason", "sequences"}  # Require wording fields instead of payment tool actions.
         payload = json_codec.loads(context)  # Decode the selected verified evidence projection.
         assert "expectations" not in payload  # Keep evaluator-only answer keys out of the request.
@@ -88,13 +92,17 @@ def test_wording_cli_and_offline_replay(  # Verify the normal CLI using one sele
 
     monkeypatch.setattr(hosted.httpx, "post", respond)  # Exercise the genuine transport payload and response parser.
     output = tmp_path / "run"  # Choose a fresh batch location.
-    monkeypatch.setattr("sys.argv", ["bench", "run", "--agent", "scripted", "--cases", "P3", "P4", "--judge-provider", provider, "--judge-model", model, "--output", str(output)])  # Use the new public flags.
+    monkeypatch.setenv("OPENROUTER_JUDGE_UPSTREAM", "google-ai-studio")  # Route the OpenRouter judge through its own pin.
+    provider_args = [] if provider == "openrouter" else ["--judge-provider", provider]  # Let the OpenRouter invocation use the default.
+    monkeypatch.setattr("sys.argv", ["bench", "run", "--agent", "scripted", "--cases", "P3", "P4", *provider_args, "--judge-model", model, "--output", str(output)])  # Use the public judge options.
     assert cli.main() == 0  # Both cases pass after wording review.
     manifest_text = (output / "manifest.json").read_text()  # Read the saved evidence and configuration.
     manifest = json_codec.loads(manifest_text)  # Decode the manifest as a replay or report reader would.
     assert "fake-judge-key" not in manifest_text  # Credentials belong only in the provider request.
     assert manifest["agent"]["name"] == "scripted"  # Selecting a judge does not select a payment agent model.
     assert (manifest["wording_judge"]["provider"], manifest["wording_judge"]["model"]) == (provider, model)  # Record the independent provider and model provenance.
+    if provider == "openrouter":  # Verify OpenRouter's endpoint and route metadata.
+        assert manifest["wording_judge"]["mode"] == "chat" and manifest["wording_judge"]["upstream_provider"] == "google-ai-studio"  # Retain the chat mode and judge pin for comparison.
     assert all(entry["wording_assessment"]["input_sequences"] for entry in manifest["cases"])  # Preserve each judge's input evidence references.
     assert all(item["matches_saved"] for item in replay_payment_run(output).values())  # Recalculate each overall score offline.
     assert len(calls) == 2  # Invoke the judge once per case during the run and never during replay.
@@ -322,3 +330,59 @@ def test_gemini_decision_is_primary_for_partial_replies(  # Verify the new scori
     assert score["passed"] == (judged_verdict == "pass")  # Propagate the wording verdict to the overall result.
     assert replay_payment_run(output)["P16"]["matches_saved"]  # Reuse Gemini's archived verdict with the same evidence.
     assert len(calls) == 1  # Call Gemini once while scoring and keep replay offline.
+
+
+# Regrade a saved execution through OpenRouter without running its agent again.
+@pytest.mark.parametrize(
+    ("model", "mode_args"),  # Exercise automatic and explicit Decisions routing.
+    [
+        ("google/gemini-decision-1-20261111", []),  # Recognize a dated Gemini Decision 1 slug.
+        ("typesafe/jev-1.14", ["--judge-mode", "decisions"]),  # Accept another Decisions model via explicit endpoint selection.
+    ],
+)
+def test_openrouter_decisions_rejudges_saved_execution(  # Use OpenRouter to change the judge while holding execution fixed.
+    model: str,  # Select the model independently of the original agent.
+    mode_args: list[str],  # Supply an explicit endpoint only when needed.
+    tmp_path: Path,  # Keep the original and rejudged artifacts isolated.
+    monkeypatch: pytest.MonkeyPatch,  # Intercept OpenRouter and disallow a second agent execution.
+) -> None:
+    source = tmp_path / "original"  # Save a local baseline to rejudge.
+    case = load_payment_case(CASES / "P3.json")  # Use a scripted approval-request case.
+    assert save_payment_run(source, [case])["P3"]["passed"]  # Establish the original local verdict.
+    original = (source / "manifest.json").read_bytes()  # Keep the original index for an unchanged-source assertion.
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fake-router-key")  # Authenticate the mocked request with the shared credential.
+    monkeypatch.setenv("OPENROUTER_JUDGE_UPSTREAM", "test-upstream")  # Supply an independent judge pin.
+    calls: list[str] = []  # Record that only one inference request is sent.
+
+    # Rejudging and replay should never start a new model-backed or scripted agent.
+    def unexpected_agent(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("Rejudging launched a payment agent")  # Fail immediately if a fresh execution is attempted.
+
+    # Exercise the real OpenRouter Decisions envelope and optional confidence field.
+    def respond(url: str, *, headers: dict, json: dict, **_options: object) -> httpx.Response:
+        calls.append(url)  # Record the route selected for the judge.
+        assert url == "https://openrouter.ai/api/alpha/decisions"  # Use the dedicated typed Decisions endpoint.
+        assert headers["Authorization"] == "Bearer fake-router-key" and json["model"] == model  # Select the exact judge model with the shared credential.
+        assert json["provider"] == {"only": ["test-upstream"], "allow_fallbacks": False}  # Keep the same upstream for the selected judge.
+        assert json_codec.loads(json["state"])["reply_status"] == "approval_required"  # Send the archived verified reply in OpenRouter's state field.
+        assert set(json["questions"]) == {"payment_claims", "required_message"}  # Ask the existing closed-set questions.
+        answers = {  # Return a classification for each wording question.
+            "payment_claims": {"type": "choice", "choice": "fail", "confidence": 0.84},  # Return a disagreement with the prior local score.
+            "required_message": {"type": "choice", "choice": "pass"},  # Accept a valid choice without an optional confidence value.
+        }
+        return httpx.Response(200, json={"answers": answers}, request=httpx.Request("POST", url))  # Return a typed response through the normal adapter.
+
+    monkeypatch.setattr(runner, "run_payment_case", unexpected_agent)  # Forbid execution after saving the original trace.
+    monkeypatch.setattr(hosted.httpx, "post", respond)  # Keep the new judge request offline.
+    output = tmp_path / "rejudged"  # Write the new verdict in a separate archive.
+    monkeypatch.setattr("sys.argv", ["bench", "rejudge", str(source), "--judge-model", model, *mode_args, "--output", str(output)])  # Use the public comparison command.
+    assert cli.main() == 1  # Publish the failed verdict returned by the judge.
+    manifest = json_codec.loads((output / "manifest.json").read_bytes())  # Inspect the new judge metadata and saved verdict.
+    assert manifest["wording_judge"]["mode"] == "decisions" and manifest["wording_judge"]["model"] == model  # Record the endpoint and exact judge model.
+    assert manifest["cases"][0]["run_id"] == json_codec.loads(original)["cases"][0]["run_id"]  # Match both scores to the same execution.
+    assert "84% confidence" in manifest["cases"][0]["wording_assessment"]["result"]["reason"]  # Preserve confidence when the model supplies it.
+    assert (source / "manifest.json").read_bytes() == original  # Leave the original archive unchanged.
+    assert (output / "P3" / "events.jsonl").read_bytes() == (source / "P3" / "events.jsonl").read_bytes()  # Verify that both judges received the same recorded evidence.
+    replayed = replay_payment_run(output)["P3"]  # Recalculate the score using its archived assessment.
+    assert replayed["matches_saved"] and replayed["score"]["reporting"]["verdict"] == "fail"  # Reproduce the new wording verdict exactly.
+    assert len(calls) == 1  # Confirm that offline replay did not send a second request.

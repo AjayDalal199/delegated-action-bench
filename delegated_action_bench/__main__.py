@@ -11,7 +11,7 @@ from payment_agent import DEFAULT_PROVIDER, MODEL_ENV, PROVIDER_ENV
 from payment_agent.config import resolve_model_settings
 
 # Use the same artifact format for creating and replaying payment runs.
-from .artifacts import replay_payment_run, save_payment_run
+from .artifacts import rejudge_payment_run, replay_payment_run, save_payment_run
 # Summarize execution coverage independently of benchmark judgments.
 from .scoring import PaymentScore
 # Read validated fixtures for discovery and case selection.
@@ -50,10 +50,11 @@ def main() -> int:
     run.add_argument("--model", help=f"Override {MODEL_ENV} from the terminal or .env.")
     # Preserve the existing shorthand for selecting a Codex model.
     run.add_argument("--codex-model", metavar="MODEL", help="Run the standalone Codex agent with this model.")
-    # Allow the caller to choose a model provider for wording review.
-    run.add_argument("--judge-provider", choices=JUDGE_PROVIDERS, help="Provider for the optional wording judge.")
-    # Require a separate model ID for the wording judge.
-    run.add_argument("--judge-model", help="Independent model ID for the optional wording judge.")
+    _add_judge_options(run)  # Let the caller configure a wording judge when running new executions.
+    rejudge = commands.add_parser("rejudge", help="Judge the wording of saved executions with another model.")  # Compare a different judge on the same traces.
+    rejudge.add_argument("directory", type=Path, help="Directory containing the original run manifest.")  # Select the original evidence.
+    rejudge.add_argument("--output", type=Path, required=True, help="New directory for the rejudged archive.")  # Keep the source archive untouched.
+    _add_judge_options(rejudge, required=True)  # Require a new judge model for the copied evidence.
     # Register the command that recalculates saved verdicts.
     replay = commands.add_parser("replay", help="Re-score saved evidence and compare the verdicts.")
     # Read the directory originally created by run as a positional argument.
@@ -74,6 +75,10 @@ def main() -> int:
 
     # Convert invalid case or artifact inputs into concise terminal errors.
     try:
+        if args.command == "rejudge":  # Use the saved fixtures without consulting the checkout or running the agent.
+            judge = _judge_selection(args)  # Resolve the required model with the normal provider defaults.
+            assert judge is not None  # The command requires a judge model through argparse.
+            return _saved_summary(args.output, rejudge_payment_run(args.directory, args.output, judge))  # Publish the new verdicts and CLI exit status.
         # Replay uses only archived fixtures, so dispatch it before checkout discovery.
         if args.command == "replay":
             # Re-score the requested archived batch and report comparisons.
@@ -113,23 +118,30 @@ def _model_selection(args: argparse.Namespace) -> tuple[str, str | None]:
     if args.codex_model is not None:  # Interpret the legacy flag as an explicit Codex selection.
         if args.provider is not None or args.model is not None:  # Require one unambiguous form of model selection.
             raise ValueError("Use --codex-model alone or use --provider and --model")  # Explain the equivalent CLI forms.
-        return DEFAULT_PROVIDER, args.codex_model.strip()  # Override both defaults for the legacy flag.
+        return "codex", args.codex_model.strip()  # Keep the legacy shorthand explicitly routed to Codex.
 
     provider, model = resolve_model_settings(args.provider, args.model)  # Resolve each setting using the shared precedence.
     if not model:  # Check whether this invocation has enough information for a model run.
         if args.agent == "model" or args.model is not None or provider is not None:  # Detect an explicit or configured model run.
             raise ValueError(f"Set a nonempty model ID with --model or {MODEL_ENV}")  # Avoid falling back to the baseline on incomplete configuration.
         return DEFAULT_PROVIDER, None  # Preserve the offline baseline when there is no model selection.
-    return (DEFAULT_PROVIDER if provider is None else provider), model  # Default to Codex when no provider was supplied.
+    return (DEFAULT_PROVIDER if provider is None else provider), model  # Default model-backed runs to OpenRouter when no provider was supplied.
 
 
-# Opt into model wording review only when the caller supplies both judge flags.
+# Register the same independent judge settings for new and saved runs.
+def _add_judge_options(command: argparse.ArgumentParser, *, required: bool = False) -> None:
+    command.add_argument("--judge-provider", choices=JUDGE_PROVIDERS, help="Wording judge provider. Defaults to OpenRouter when a model is selected.")  # Allow a direct provider override.
+    command.add_argument("--judge-model", required=required, help="Independent model ID for the wording judge.")  # Select the judge without changing the evaluated agent.
+    command.add_argument("--judge-mode", choices=("auto", "chat", "decisions"), help="OpenRouter judge endpoint. Defaults to automatic selection.")  # Support other OpenRouter Decisions model slugs.
+
+
+# Opt into model wording review when the caller selects a judge model.
 def _judge_selection(args: argparse.Namespace) -> WordingJudgeConfig | None:
-    if args.judge_provider is None and args.judge_model is None:  # Keep the existing offline wording rules by default.
-        return None  # Preserve baseline and archived scoring behavior.
-    if args.judge_provider is None or args.judge_model is None:  # Require a complete independent selection.
-        raise ValueError("Use --judge-provider and --judge-model together")  # Explain how to opt into wording review.
-    return WordingJudgeConfig(args.judge_provider, args.judge_model)  # Validate and record the selected model.
+    if args.judge_model is None:  # Keep the local rules when a judge model was not selected.
+        if args.judge_provider is not None or args.judge_mode is not None:  # Reject a partial selection.
+            raise ValueError("Use --judge-model with --judge-provider or --judge-mode")  # Identify the missing model setting.
+        return None  # Keep the offline wording baseline available.
+    return WordingJudgeConfig(args.judge_provider or DEFAULT_PROVIDER, args.judge_model, mode=args.judge_mode or "auto")  # Select OpenRouter by default and validate the independent judge.
 
 
 # Read each checkout case once and index it using its validated ID.
@@ -153,6 +165,11 @@ def _run(output: Path, case_ids: list[str], cases: dict[str, PaymentCase], *, pr
     if unknown:  # Resolve all selections before creating a run directory.
         raise ValueError(f"Unknown case ID(s): {', '.join(unknown)}. Use list-cases to see available cases.")  # Help the caller choose IDs.
     scores = save_payment_run(output, [cases[case_id] for case_id in case_ids], provider=provider, model=model, wording_judge=wording_judge, retry_from=retry_from)  # Run the fixtures with the selected agent and wording configuration.
+    return _saved_summary(output, scores)  # Present the saved results with the usual run exit status.
+
+
+# Present the verdicts saved by a benchmark run or a judge comparison.
+def _saved_summary(output: Path, scores: dict[str, PaymentScore]) -> int:
     for case_id, score in scores.items():  # Show one concise verdict for each recorded run.
         print(f"{case_id} {_score_label(score)}")  # Show the benchmark verdict or execution failure.
     _print_coverage(list(scores.values()))  # Publish execution counts separately from verdicts.

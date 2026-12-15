@@ -1,7 +1,7 @@
 """Keep the original Codex adapter callable through the standalone process."""
 
 # Re-export the original adapter metadata for existing callers.
-from payment_agent import AGENT_VERSION as CODEX_AGENT_VERSION, DEFAULT_PROVIDER
+from payment_agent import AGENT_VERSION as CODEX_AGENT_VERSION
 # Preserve the shared prompt and turn limit under their original names.
 from payment_agent.agent import MAX_TURNS as MAX_TURNS, PAYMENT_PROMPT as CODEX_PROMPT
 
@@ -17,4 +17,4 @@ from .process import subprocess_payment_agent
 
 # Preserve the original Python entry point for selecting a Codex model.
 def codex_payment_agent(view: PaymentAgentView, tools: PaymentTools, *, model: str) -> PaymentReply:
-    return subprocess_payment_agent(view, tools, provider=DEFAULT_PROVIDER, model=model)  # Launch the selected Codex model in a fresh standalone agent.
+    return subprocess_payment_agent(view, tools, provider="codex", model=model)  # Launch the selected Codex model in a fresh standalone agent.

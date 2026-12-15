@@ -25,7 +25,7 @@ def main() -> int:
         provider, model = resolve_model_settings(args.provider, args.model)  # Resolve flags before terminal variables and file defaults.
     except (OSError, ValueError) as error:  # Give the caller a CLI diagnostic for file errors.
         parser.error(str(error))  # Keep configuration errors off the protocol stream.
-    provider = DEFAULT_PROVIDER if provider is None else provider  # Default to Codex when no provider was selected.
+    provider = DEFAULT_PROVIDER if provider is None else provider  # Use OpenRouter when no provider was selected.
     if provider not in BACKENDS:  # Validate a provider supplied through the environment.
         parser.error(f"Unknown payment agent provider {provider!r}. Choose from: {', '.join(BACKENDS)}")  # Name the available backends.
     if not model:  # Reject a missing or blank model ID before opening the protocol.

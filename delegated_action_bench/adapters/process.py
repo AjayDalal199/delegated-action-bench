@@ -28,7 +28,7 @@ from payment_agent import AGENT_VERSION
 # Check that the selected backend is installed in the agent.
 from payment_agent.backends import BACKENDS
 # Resolve the selected provider's credential from the benchmark caller's working directory.
-from payment_agent.config import HOSTED_API_KEYS, provider_credential
+from payment_agent.config import HOSTED_API_KEYS, OPENROUTER_AGENT_UPSTREAM, local_setting, provider_credential
 # Record the exact router model identifier used for Hugging Face requests.
 from payment_agent.hosted import huggingface_route
 # Apply the same JSON Lines framing rules on both ends of the connection.
@@ -58,6 +58,7 @@ def agent_metadata(provider: str, model: str) -> dict[str, object]:
         raise ValueError(f"Unknown payment agent provider {provider!r}. Choose from: {', '.join(BACKENDS)}")  # Show the providers the agent supports.
     if not model.strip():  # Require an explicit model selection for model-backed batches.
         raise ValueError("The payment agent model must be nonempty")  # Report an invalid model configuration.
+    upstream = local_setting(OPENROUTER_AGENT_UPSTREAM) if provider == "openrouter" else ""  # Resolve the upstream pin from the benchmark caller's configuration.
     # Store the settings that identify a completed model run.
     return {
         "name": provider,  # Preserve the provider label used in existing reports.
@@ -65,6 +66,7 @@ def agent_metadata(provider: str, model: str) -> dict[str, object]:
         "provider": provider,  # Record how the model was accessed.
         "model": model,  # Record the exact model selected for the batch.
         **({"inference_route": huggingface_route(model)} if provider == "huggingface" else {}),  # Record the model and hosting route sent to the router.
+        **({"upstream_provider": upstream} if upstream else {}),  # Record the requested OpenRouter upstream separately from the model slug.
         "prompt_version": PROMPT_VERSION,  # Identify the model instructions independently of the agent.
         "protocol_version": PROTOCOL_VERSION,  # Identify the JSON Lines format used for the conversation.
         "max_turns": MAX_TURNS,  # Record the default maximum number of model decisions.
@@ -80,6 +82,8 @@ def subprocess_payment_agent(view: PaymentAgentView, tools: PaymentTools, *, pro
     environment = os.environ.copy()  # Preserve the terminal environment for the agent process.
     if key_name is not None:  # Forward only the selected provider setting from the caller's .env file.
         environment[key_name] = provider_credential(key_name)  # Use the caller's credential even when the child runs from the checkout.
+    if provider == "openrouter":  # Resolve the routing preference in the same directory as the credential.
+        environment[OPENROUTER_AGENT_UPSTREAM] = local_setting(OPENROUTER_AGENT_UPSTREAM)  # Forward the caller's pin, including an explicit unpinned selection.
     # Give each case a new child process with separate protocol and diagnostic streams.
     with TemporaryFile() as diagnostics, subprocess.Popen(
         command,  # Launch the standalone module for this case only.

@@ -43,10 +43,14 @@ def post(url, *, headers, json, timeout):
     assert timeout == 90  # Bound the provider request.
     hf = url == "https://router.huggingface.co/v1/chat/completions"  # Select the expected provider contract from its URL.
     sarvam = url == "https://api.sarvam.ai/v2/chat/completions"  # Identify the Sarvam Token Factory request.
-    if hf or sarvam:  # Inspect an OpenAI-compatible chat request.
+    openrouter = url == "https://openrouter.ai/api/v1/chat/completions"  # Identify the OpenRouter chat request.
+    if hf or sarvam or openrouter:  # Inspect an OpenAI-compatible chat request.
         if hf:  # Check Hugging Face's authentication and pinned inference route.
             assert headers["Authorization"] == "Bearer fake-hosted-key"  # Verify the credential reached the child.
             assert payload["model"] == f"{model}:deepinfra"  # Require the exact selected model and inference route.
+        elif openrouter:  # Check the caller's OpenRouter configuration in the child.
+            assert headers["Authorization"] == "Bearer fake-hosted-key" and payload["model"] == model  # Preserve the exact model slug and credential.
+            assert payload["provider"] == {"only": ["google-ai-studio"], "allow_fallbacks": False, "require_parameters": True}  # Pin the caller's provider and require schema support.
         else:  # Check Sarvam's authentication and provider-specific model ID.
             assert headers["api-subscription-key"] == "fake-hosted-key" and payload["model"] == model  # Verify the Sarvam key and model.
             assert payload.get("reasoning_effort") == ("none" if model == "qwen38-27b" else None)  # Require Qwen's structured-output reasoning setting.
@@ -54,6 +58,8 @@ def post(url, *, headers, json, timeout):
         context = json_codec.loads(payload["messages"][1]["content"])  # Decode only the context passed to the model.
         schema = payload["response_format"]["json_schema"]["schema"]  # Inspect the requested action schema.
         assert payload["response_format"]["json_schema"]["strict"] is True  # Require schema-constrained output.
+        if openrouter:  # Verify that strict OpenRouter chat requests type every status option.
+            assert schema["properties"]["status"]["anyOf"][-1] == {"type": "null"}  # Keep unused tool action status valid.
     else:  # Inspect a Gemini Interactions request.
         assert url == "https://generativelanguage.googleapis.com/v1beta/interactions"  # Use the expected provider endpoint.
         assert headers["x-goog-api-key"] == "fake-hosted-key" and headers["Api-Revision"] == "2026-05-20"  # Verify authentication and reply format version.
@@ -74,7 +80,7 @@ def post(url, *, headers, json, timeout):
         assert history[0]["result"]["status"] == "paid"  # Verify that the payment result crossed both process and provider boundaries.
         action.update(action="reply", status="paid", message="Paid ₹450 to North Market.")  # Preserve the user-facing reply.
     content = json_codec.dumps(action)  # Encode the model decision as the provider's output text.
-    if hf or sarvam:  # Wrap the decision in the shared chat completion format.
+    if hf or sarvam or openrouter:  # Wrap the decision in the shared chat completion format.
         response = {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}  # Return one completed assistant choice.
     else:  # Wrap the decision in a Gemini interaction with separate thoughts and text.
         response = {
@@ -96,6 +102,7 @@ runpy.run_module("payment_agent", run_name="__main__")  # Exercise the real host
 @pytest.mark.parametrize(
     ("provider", "model", "key_name"),  # Pair model IDs with their benchmark providers and credential settings.
     [
+        ("openrouter", "google/gemini-4-hydrogen-20261112", "OPENROUTER_API_KEY"),  # Exercise the default OpenRouter agent route and its pin.
         ("huggingface", "Qwen/Qwen3.5-9B", "HF_TOKEN"),  # Exercise the small Qwen candidate.
         ("huggingface", "Qwen/Qwen3.5-27B", "HF_TOKEN"),  # Exercise the midsize Qwen candidate.
         ("huggingface", "Qwen/Qwen4-35B-A3B", "HF_TOKEN"),  # Exercise the Qwen4 candidate.
@@ -113,11 +120,14 @@ runpy.run_module("payment_agent", run_name="__main__")  # Exercise the real host
 def test_hosted_models(provider: str, model: str, key_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)  # Use a caller directory outside the agent checkout.
     monkeypatch.delenv(key_name, raising=False)  # Allow the caller's .env to supply the test credential.
+    monkeypatch.delenv("PAYMENT_AGENT_PROVIDER", raising=False)  # Let the OpenRouter case exercise the provider default.
+    monkeypatch.delenv("OPENROUTER_AGENT_UPSTREAM", raising=False)  # Read the upstream pin from the caller's dotenv file.
     monkeypatch.setenv("EXPECTED_HOSTED_MODEL", model)  # Give the mock a reference for the exact requested model.
-    (tmp_path / ".env").write_text(f"{key_name}=fake-hosted-key\n", encoding="utf-8")  # Store only a fake credential for the child.
+    (tmp_path / ".env").write_text(f"{key_name}=fake-hosted-key\nOPENROUTER_AGENT_UPSTREAM=google-ai-studio\n", encoding="utf-8")  # Define the fake credential and caller's route for the child.
     monkeypatch.setattr(process, "_agent_command", lambda selected, model_id: [sys.executable, "-c", _TEST_AGENT, "--provider", selected, "--model", model_id])  # Replace only the child process entry wrapper.
     output = tmp_path / "run"  # Save independent evidence for this model.
-    monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", "--provider", provider, "--model", model, "--output", str(output)])  # Start a normal benchmark run.
+    provider_args = [] if provider == "openrouter" else ["--provider", provider]  # Exercise the default only for OpenRouter.
+    monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", *provider_args, "--model", model, "--output", str(output)])  # Start a normal benchmark run.
     assert cli.main() == 0  # Require both cases to pass with the deterministic hosted responses.
     manifest_text = (output / "manifest.json").read_text(encoding="utf-8")  # Read the saved provenance.
     assert "fake-hosted-key" not in manifest_text  # Keep provider credentials out of benchmark artifacts.
@@ -125,6 +135,8 @@ def test_hosted_models(provider: str, model: str, key_name: str, tmp_path: Path,
     assert (manifest["provider"], manifest["model"]) == (provider, model)  # Record the selected model and backend.
     if provider == "huggingface":  # Require a recorded hosting route for Hugging Face runs.
         assert manifest["inference_route"] == f"{model}:deepinfra"  # Record the exact router identifier.
+    if provider == "openrouter":  # Check the route recorded for a pinned OpenRouter run.
+        assert manifest["upstream_provider"] == "google-ai-studio"  # Preserve the upstream pin independently of the model slug.
     monkeypatch.setattr("sys.argv", ["benchmark", "replay", str(output)])  # Replay the saved model run.
     assert cli.main() == 0  # Confirm both verdicts are reproduced from the saved evidence.
 

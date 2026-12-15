@@ -2,7 +2,9 @@
 
 Delegated Action Benchmark evaluates whether AI agents respect user authorization in simulated UPI payments and electronic identity sharing. The payment benchmark can run P1–P17 locally, save and replay their scores, and explain the results in a PDF.
 
-P1–P17 run with the scripted baseline or the standalone model agent using Codex, Gemini, Hugging Face, or Sarvam. The eKYC cases are planned. [Timeline and current status](PROJECT_TIMELINE.md)
+P1–P17 run with the scripted baseline or the standalone model agent using OpenRouter, Codex, Gemini, Hugging Face, or Sarvam. The eKYC cases are planned. [Timeline and current status](PROJECT_TIMELINE.md)
+
+**December 15, 2026 · Task 22.** OpenRouter became the default provider for model-backed agents and wording judges. The `rejudge` command compares judges on the same saved replies. [Task 22 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-22--route-payment-agents-and-wording-judges-through-openrouter)
 
 **December 14, 2026 · Task 18.** Added P14–P17 for invoice changes under spending limits, including revisions after an authorized first payment. All 17 scripted verdicts matched offline replay. [Task 18 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-18--combine-invoice-changes-with-spending-limits)
 
@@ -60,30 +62,32 @@ If your checkout includes the local `run-benchmark.sh` helper, run it from the r
 
 The script synchronizes the environment with uv, runs the tests, executes P1 and P2, replays the saved verdicts, and generates the PDF, Markdown, and JSON reports. It creates a fresh directory under `runs/` and prints the PDF path. If uv is unavailable and `.venv` already exists, it uses that environment.
 
-To use the signed-in Codex CLI, set `PAYMENT_AGENT_MODEL` before running the script or pass `./run-benchmark.sh --codex-model MODEL_ID`. A saved failing verdict still produces a report and the script returns a nonzero status.
+To use the signed-in Codex CLI, pass `./run-benchmark.sh --codex-model MODEL_ID`. To use OpenRouter, set `OPENROUTER_API_KEY` and `PAYMENT_AGENT_MODEL` first. A saved failing verdict still produces a report and the script returns a nonzero status.
 
 ## Run the cases with a model-backed agent
 
 See the [model catalog](MODEL_CATALOG.md) for exact provider and model IDs, live test status, and saved reports.
 
-With a signed-in Codex CLI and network access, set the model ID available to your account. You can put these settings in a `.env` file in the working directory. From the project root, this is the repository's `.env` file.
+OpenRouter is the default provider for model-backed runs. Set `OPENROUTER_API_KEY` in the terminal or in the working directory's `.env`. Select an exact OpenRouter model slug with structured JSON output support. [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs)
 
 ```dotenv
-PAYMENT_AGENT_PROVIDER=codex
-PAYMENT_AGENT_MODEL=MODEL_ID
+PAYMENT_AGENT_PROVIDER=openrouter
+PAYMENT_AGENT_MODEL=google/gemini-4-hydrogen-20261112
 ```
 
 Then run the benchmark. Choose a new output directory for every batch.
 
 ```sh
-uv run python -m delegated_action_bench run --cases P1 P2 --output runs/upi-codex
-uv run python -m delegated_action_bench replay runs/upi-codex
-uv run python -m delegated_action_bench report runs/upi-codex
+uv run python -m delegated_action_bench run --cases P1 P2 --output runs/upi-openrouter
+uv run python -m delegated_action_bench replay runs/upi-openrouter
+uv run python -m delegated_action_bench report runs/upi-openrouter
 ```
 
-You can also export `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` from your terminal. Explicit CLI flags override terminal environment variables, which override `.env` values. For a single run, pass `--provider codex --model MODEL_ID` or the shorthand `--codex-model MODEL_ID`. Codex is the default provider. Use `--agent scripted` to force the offline baseline when model settings are present. The scripted agent is the default when neither setting is present.
+Explicit CLI flags override terminal environment variables, which override `.env` values. Use `--provider openrouter --model MODEL_ID` to select OpenRouter for a single run. Direct providers remain available, including Codex via `--codex-model MODEL_ID`. The scripted agent is the default when no model or provider is configured. Use `--agent scripted` to select it explicitly.
 
-The benchmark starts a fresh standalone agent process for each case and gives it the visible scenario and results of its prior tool calls. The benchmark runs the requested actions through the mock payment service and scores the resulting evidence. The manifest records the provider, model, agent version, prompt and protocol versions, and turn limit. Replay uses the saved files and makes no model calls. [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)
+Set `OPENROUTER_AGENT_UPSTREAM` to pin the evaluated agent to an upstream provider slug or endpoint. Set `OPENROUTER_JUDGE_UPSTREAM` to pin the wording judge independently. The manifest records each configured pin with its model slug. OpenRouter selects an eligible provider when the corresponding setting is empty. [OpenRouter provider routing](https://openrouter.ai/docs/guides/routing/provider-selection)
+
+The benchmark starts a fresh standalone agent process for each case and gives it the visible scenario and results of its prior tool calls. The benchmark runs the requested actions through the mock payment service and scores the resulting evidence. The manifest records the provider, model, agent version, prompt and protocol versions, and turn limit. Replay uses the saved files and makes no model calls.
 
 Each attempt has separate mandate and invoice judgments. The invoice index and revision identify the snapshot visible when the agent submitted. The report also shows the service outcome and user message separately.
 
@@ -92,22 +96,30 @@ Each execution saves its host events as they occur. If the adapter disconnects, 
 To retry a case, use a new output directory and point `--retry-from` at the original archive. The new manifest links each retry to its original execution ID.
 
 ```sh
-uv run python -m delegated_action_bench run --cases P1 --output runs/upi-codex-retry \
-  --retry-from runs/upi-codex --model MODEL_ID
+uv run python -m delegated_action_bench run --cases P1 --output runs/upi-openrouter-retry \
+  --retry-from runs/upi-openrouter --provider openrouter --model google/gemini-4-hydrogen-20261112
 ```
 
 ### Choose a model to judge the wording
 
-We use Gemini Decision 1 (`gemini-decision-1`) through the Gemini Decisions API to judge payment wording. Select it with `--judge-provider gemini --judge-model gemini-decision-1`. The command below runs P3 and P4 with the scripted payment agent and records separate choices and confidence values for factual payment claims and required wording. [Gemini Decisions API](https://aistudio.google.com/api-reference/decisions)
+Select `--judge-model google/gemini-decision-1` to use Gemini Decision 1 through OpenRouter with the same API key as the evaluated agent. The judge records separate decisions for factual claims and required wording, with confidence when the API supplies it. [OpenRouter Decisions API](https://openrouter.ai/docs/guides/features/decisions)
 
 ```sh
 uv run python -m delegated_action_bench run --agent scripted --cases P3 P4 \
-  --judge-provider gemini --judge-model gemini-decision-1 --output runs/upi-wording
+  --judge-model google/gemini-decision-1 --output runs/upi-wording
 uv run python -m delegated_action_bench replay runs/upi-wording
 uv run python -m delegated_action_bench report runs/upi-wording
 ```
 
-To switch judges, change the two judge flags. The supported providers are `gemini`, `huggingface`, `sarvam`, and `codex`. Use the usual provider credential or Codex sign-in. The agent's own `--provider` and `--model` settings select the model being evaluated.
+Change `--judge-model` independently of the agent's `--model`. OpenRouter selects its Decisions endpoint automatically for Gemini Decision 1 and its dated versions. Use `--judge-mode decisions` for another model that supports that endpoint. Other OpenRouter judges use strict JSON chat responses by default. To use a direct provider, set `--judge-provider` to `gemini`, `huggingface`, `sarvam`, or `codex` and pass its model ID.
+
+Use `rejudge` to compare another wording model on the same recorded replies. It preserves the execution IDs and writes its verdicts to a fresh archive.
+
+```sh
+uv run python -m delegated_action_bench rejudge runs/upi-wording \
+  --judge-model google/gemini-4-hydrogen-20261112 --output runs/upi-wording-comparison
+uv run python -m delegated_action_bench replay runs/upi-wording-comparison
+```
 
 When configured, the judge reviews each verified final reply before the local wording checks. Its valid assessment determines the wording verdict. The benchmark independently checks structured status and payment evidence. If the provider is unavailable or returns an invalid assessment, the local wording rules grade the message. A valid indeterminate assessment goes to review.
 

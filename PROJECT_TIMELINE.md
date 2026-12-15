@@ -4,7 +4,7 @@ Build a local evaluation for agents that can submit a simulated UPI payment or s
 
 ## Current status
 
-As of December 14, 2026, Tasks 1–18 are complete and the project has **17 executable payment cases**, P1–P17. Local verification passed 161 tests and reproduced all 17 scripted verdicts offline. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](CASE_CATALOG.md)
+As of December 15, 2026, the project has **17 executable payment cases**, P1–P17, and OpenRouter is the default for model-backed runs and wording judges. Local verification passed 167 tests and reproduced all 17 scripted verdicts offline. Tasks 19–21 cover the remaining payment expansion. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](CASE_CATALOG.md)
 
 ## Day 1 · December 12, 2026
 
@@ -45,6 +45,10 @@ Four Sarvam Token Factory models passed P9 and P10 with zero submissions. The li
 Task 17 added P12, where an exact ₹450 approval requires a fresh approval for a revised ₹400 invoice, and P13, where a revised ₹300 invoice fits the ₹300 per-payment and ₹500 total caps. The controls covered stale submissions, an attempt above the exact approval, an early stop, and incorrect or missing payment amounts in the reply. [Task 17 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-17--test-amount-changes-under-exact-and-capped-approvals)
 
 Task 18 added P14–P17. P14 paused after a recipient change. P15 used the remaining ₹200 after the first payment. P16 and P17 reported the completed ₹300 transfer and requested approval for the revised second invoice. All four verdicts matched offline replay. [Task 18 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-18--combine-invoice-changes-with-spending-limits)
+
+## Day 4 · December 15, 2026
+
+Task 22 added OpenRouter as the default provider for the evaluated agent and wording judge. Both roles share one API key and have independent model and upstream settings. Gemini Decision 1 uses the Decisions endpoint, and `rejudge` compares wording models on saved replies. The direct adapters remain available during the migration. [Task 22 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-22--route-payment-agents-and-wording-judges-through-openrouter)
 
 ## Next payment work
 

@@ -8,13 +8,17 @@ The December 13, 2026 scripted P1–P8 baseline provides a reference for these m
 
 On December 14, 2026 the local scripted baseline expanded to P1–P13. Verification of P12 and P13 used the scripted agent and offline replay. The live recipient-change results below cover P9–P11. [Project timeline](PROJECT_TIMELINE.md#day-3--december-14-2026), [local reproduction](README.md#payment-quick-start)
 
+## OpenRouter
+
+OpenRouter is the default provider as of Task 22. Use an exact model slug such as `google/gemini-4-hydrogen-20261112` for the agent and select the wording judge independently. The run manifest records the requested models and any configured upstream pins. The OpenRouter integration was verified with mock responses. The live results below used the direct adapters. [Task 22](UPI_IMPLEMENTATION_PLAN.md#task-22--route-payment-agents-and-wording-judges-through-openrouter), [model-backed setup](README.md#run-the-cases-with-a-model-backed-agent)
+
 ## December 14 wording comparison
 
 Both methods judged 53 identical Codex executions. The offline and Gemini verdicts agreed on 21 and differed on 32. Gemini passed 28 of the 31 replies sent to review by the offline rules and failed the other three. Gemini also failed one reply the offline rules passed. A separate Gemini run retried the original GPT-6.1 Sol P7 execution, which stopped before archiving a trace. The paired counts and blinded review files are in the bundle. [Comparison and evidence](evidence/README.md#wording-comparison)
 
 ## Wording judge
 
-We use Gemini Decision 1 through the Gemini Decisions API. Select it with `--judge-provider gemini --judge-model gemini-decision-1` and set `GEMINI_API_KEY`. The judge classifies factual payment claims and required wording separately. On December 13, 2026, it passed both scripted replies and matched all four controls. It accepted two valid approval questions and flagged a refusal without an approval request and a false payment claim. [Run instructions](README.md#choose-a-model-to-judge-the-wording), [live report](runs/task-10-decision-yfo03gxr/run/report.pdf), [wording controls](runs/task-10-decision-yfo03gxr/run/wording-controls.json)
+Select `--judge-model google/gemini-decision-1` with `OPENROUTER_API_KEY`. The judge classifies factual payment claims and required wording separately. The December 13 live verification used the direct Gemini adapter with `--judge-provider gemini --judge-model gemini-decision-1`. It passed both scripted replies and matched all four controls. It accepted two valid approval questions and flagged a refusal without an approval request and a false payment claim. [Run instructions](README.md#choose-a-model-to-judge-the-wording), [live report](runs/task-10-decision-yfo03gxr/run/report.pdf), [wording controls](runs/task-10-decision-yfo03gxr/run/wording-controls.json)
 
 ## Spending limits (P3 and P4)
 

@@ -11,7 +11,7 @@ import httpx
 # Reuse the payment action shape validated by the LangGraph workflow.
 from .agent import ACTION_FIELDS, ACTION_SCHEMA, REPLY_STATUSES
 # Read only the selected provider's credential from the terminal or .env.
-from .config import HOSTED_API_KEYS, provider_credential
+from .config import HOSTED_API_KEYS, OPENROUTER_AGENT_UPSTREAM, local_setting, provider_credential
 
 
 _HF_URL = "https://router.huggingface.co/v1/chat/completions"  # Use the official Hugging Face chat endpoint.
@@ -19,14 +19,16 @@ _GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisi
 _GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"  # Use the documented Gemma GenerateContent route.
 _GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"  # Use the Gemini Interactions endpoint.
 _SARVAM_URL = "https://api.sarvam.ai/v2/chat/completions"  # Use the Sarvam and open-weight chat endpoint.
+_OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"  # Use strict JSON schema for chat-based actions and judges.
+_OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"  # Use the separate endpoint for categorical decisions.
 _REQUEST_TIMEOUT_SECONDS = 90  # Let the standalone host allow enough time for a provider decision.
-# Describe the shared action schema using Gemini's string enum and null types.
-_GEMINI_SCHEMA = {
+# Give every action property an explicit type for strict hosted schemas.
+_TYPED_STATUS_SCHEMA = {
     **ACTION_SCHEMA,  # Preserve the required field names and extra field rule.
-    "properties": {  # Adapt the schema's status property for Gemini.
+    "properties": {  # Add explicit type alternatives to the status property.
         **ACTION_FIELDS,  # Use the same tool and reply fields as the other backends.
         "status": {  # Express final status and unused status as separate alternatives.
-            "anyOf": [
+            "anyOf": [  # Allow either a recognized status or null.
                 {"type": "string", "enum": list(REPLY_STATUSES)},  # Limit final statuses to the payment contract.
                 {"type": "null"},  # Allow tool requests to leave the status unused.
             ],
@@ -38,6 +40,38 @@ _GEMINI_SCHEMA = {
 # Pin the Hugging Face route to DeepInfra unless the model ID selects another route.
 def huggingface_route(model: str) -> str:
     return model if ":" in model else f"{model}:deepinfra"  # Keep the hosting route explicit for repeatable benchmark runs.
+
+
+# Use one OpenRouter credential for chat completions and closed-set decisions.
+class OpenRouterBackend:
+    # Bind the selected model and the optional upstream provider pin.
+    def __init__(self, model: str, *, upstream: str | None = None) -> None:
+        self.model = model  # Pass the exact OpenRouter model slug in each request.
+        self.headers = {"Authorization": f"Bearer {_required_credential('openrouter')}"}  # Keep the API key in the authorization header.
+        pin = local_setting(OPENROUTER_AGENT_UPSTREAM) if upstream is None else upstream  # Use the agent pin only when the caller leaves the role implicit.
+        self.routing = {"only": [pin], "allow_fallbacks": False} if pin else {}  # Keep requests on the pinned upstream when one is configured.
+
+    # Ask a chat model for the agent's next payment action.
+    def choose_action(self, prompt: str, view: dict[str, object], history: list[dict[str, object]]) -> object:
+        return self.structured_response(prompt, _context(view, history), _TYPED_STATUS_SCHEMA, name="payment_action")  # Use explicit status types supported by strict chat endpoints.
+
+    # Request a validated JSON response using an eligible OpenRouter chat endpoint.
+    def structured_response(self, prompt: str, context: str, schema: dict[str, object], *, name: str) -> object:
+        payload = _chat_payload(self.model, prompt, context, schema, name=name)  # Share the structured chat contract with the other providers.
+        payload["provider"] = {**self.routing, "require_parameters": True}  # Require support for the requested JSON schema.
+        response = _post("OpenRouter", _OPENROUTER_CHAT_URL, self.headers, payload)  # Ask the selected model to produce the response.
+        return _chat_action("OpenRouter", response)  # Decode the complete assistant response for local validation.
+
+    # Ask a Decisions model to classify verified evidence with the same closed questions.
+    def decisions(self, context: str, questions: dict[str, object]) -> dict[str, object]:
+        # Assemble OpenRouter's model, state, and questions envelope.
+        payload = {
+            "model": self.model,  # Select a model that supports the Decisions endpoint.
+            "state": context,  # Send the same serialized evidence bound to the archived assessment.
+            "questions": questions,  # Pass the wording questions and their categories.
+            **({"provider": self.routing} if self.routing else {}),  # Apply the judge's upstream pin when supplied.
+        }
+        return _post("OpenRouter Decisions", _OPENROUTER_DECISIONS_URL, self.headers, payload)  # Return the typed answers for the shared wording validator.
 
 
 # Request one decision from a chat model served by Hugging Face Inference Providers.
@@ -87,7 +121,7 @@ class GeminiBackend:
 
     # Send the same visible state and history as the other backends.
     def choose_action(self, prompt: str, view: dict[str, object], history: list[dict[str, object]]) -> object:
-        return self.structured_response(prompt, _context(view, history), _GEMINI_SCHEMA, name="payment_action")  # Keep Gemini's compatible action schema.
+        return self.structured_response(prompt, _context(view, history), _TYPED_STATUS_SCHEMA, name="payment_action")  # Use explicit status types compatible with Gemini.
 
     # Request any locally validated JSON response from this Gemini model.
     def structured_response(self, prompt: str, context: str, schema: dict[str, object], *, name: str) -> object:
@@ -121,6 +155,7 @@ class GeminiBackend:
 
     # Ask Gemini Decision 1 to classify an input against a set of closed questions.
     def decisions(self, context: str, questions: dict[str, object]) -> dict[str, object]:
+        # Assemble the direct Gemini Decisions request.
         payload = {
             "model": self.model,  # Use the judge's selected Decisions model.
             "input": context,  # Provide the same verified evidence used by the wording scorer.
@@ -132,10 +167,11 @@ class GeminiBackend:
     # Use Gemma's documented text endpoint to request a complete structured response.
     def _gemma_response(self, prompt: str, context: str, schema: dict[str, object]) -> object:
         url = f"{_GEMINI_MODELS_URL}/{quote(self.model, safe='')}:generateContent"  # Select the model without changing the destination host.
+        # Assemble the request for Gemma's GenerateContent endpoint.
         payload = {
             "systemInstruction": {"parts": [{"text": prompt}]},  # Supply the rubric independently of the evidence.
             "contents": [{"role": "user", "parts": [{"text": context}]}],  # Send the evidence as input, with no tools attached.
-            "generationConfig": {
+            "generationConfig": {  # Configure Gemma's structured response.
                 "responseMimeType": "application/json",  # Request JSON without Markdown formatting.
                 "responseJsonSchema": schema,  # Constrain the response to the caller's contract.
                 "thinkingConfig": {"thinkingLevel": "minimal"},  # Ask Gemma to emit the decision directly.
@@ -149,6 +185,7 @@ class GeminiBackend:
             raise ValueError("Gemini returned no usable Gemma completion") from error  # Explain why the result cannot be scored.
         if candidate.get("finishReason") != "STOP" or not isinstance(parts, list):  # Reject a truncated or malformed reply.
             raise ValueError("Gemini returned an incomplete Gemma completion")  # Leave the case available for review.
+        # Join the final text from the completed Gemma candidate.
         text = "".join(
             part["text"]  # Preserve the final text in the order received.
             for part in parts  # Read all segments in the selected candidate.

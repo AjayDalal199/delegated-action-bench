@@ -1,10 +1,11 @@
 # Standalone payment agent
 
 Start one conversation per process from the repository root with
-`python -m payment_agent --provider codex --model MODEL_ID`. You can also set
+`python -m payment_agent --provider openrouter --model MODEL_ID`. You can also set
 `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` in the terminal or in a
 `.env` file in the working directory. Flags override terminal variables, which
-override `.env`. The provider defaults to Codex. The Codex backend uses the
+override `.env`. The provider defaults to OpenRouter and uses `OPENROUTER_API_KEY`.
+Set `OPENROUTER_AGENT_UPSTREAM` to pin a provider endpoint. The Codex backend uses the
 installed CLI and its existing authentication. The `huggingface`, `gemini`,
 and `sarvam` providers use `HF_TOKEN`, `GEMINI_API_KEY`, and `SARVAM_API_KEY`,
 respectively, from the terminal or `.env`. The host is responsible for

@@ -3,7 +3,7 @@
 # Describe callbacks used by the deterministic scorer.
 from collections.abc import Callable
 # Store the provider and model selected independently of the payment agent.
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 # Bind an archived judgment to the evidence supplied to the judge.
 from hashlib import sha256
 # Encode the judge's input consistently for transport and replay.
@@ -13,8 +13,10 @@ from typing import Literal, NotRequired, TypedDict, cast
 
 # Reuse the configured model transports without using the payment action loop.
 from payment_agent.backends import BACKENDS
-# Record the exact route used for Hugging Face requests.
-from payment_agent.hosted import GeminiBackend, huggingface_route
+# Read the independent OpenRouter route preference.
+from payment_agent.config import OPENROUTER_JUDGE_UPSTREAM, local_setting
+# Select the closed-set transports and record exact inference routing.
+from payment_agent.hosted import GeminiBackend, OpenRouterBackend, huggingface_route
 
 # Increment when the judging instructions or input contract changes.
 RUBRIC_VERSION = "4"
@@ -22,6 +24,8 @@ RUBRIC_VERSION = "4"
 DECISIONS_RUBRIC_VERSION = "decisions-3"
 # Select the Gemini model that responds with classifications instead of generated text.
 GEMINI_DECISION_MODEL = "gemini-decision-1"
+# Recognize the OpenRouter slug and its dated model versions.
+_OPENROUTER_GEMINI_DECISION = f"google/{GEMINI_DECISION_MODEL}"
 # Keep judgments recorded with the previous wording rules available for offline replay.
 REPLAY_RUBRIC_VERSIONS = ("1", "2", "3", "decisions-1", "decisions-2", RUBRIC_VERSION, DECISIONS_RUBRIC_VERSION)
 # Keep provider choices aligned with the available structured response transports.
@@ -134,6 +138,8 @@ type WordingJudge = Callable[[WordingInput], WordingAssessment]
 class WordingJudgeConfig:  # Validate the selection without reading credentials.
     provider: str  # Select the transport by its configured name.
     model: str  # Select the provider's exact model ID.
+    mode: Literal["auto", "chat", "decisions"] = "auto"  # Support explicit endpoint selection for other OpenRouter models.
+    upstream: str = field(init=False, default="")  # Snapshot the OpenRouter judge pin for the run manifest and requests.
 
     # Reject unknown providers and missing models before running cases.
     def __post_init__(self) -> None:
@@ -142,15 +148,22 @@ class WordingJudgeConfig:  # Validate the selection without reading credentials.
         if not self.model.strip():  # Require a deliberate independent model selection.
             raise ValueError("The wording judge model must be nonempty")  # Explain why configuration is incomplete.
         object.__setattr__(self, "model", self.model.strip())  # Normalize the selected ID before saving and requesting it.
+        if self.mode not in ("auto", "chat", "decisions") or (self.mode != "auto" and self.provider != "openrouter"):  # Reserve explicit mode selection for the provider with both general endpoint options.
+            raise ValueError("Use --judge-mode chat or decisions with the OpenRouter judge")  # Explain how to select an OpenRouter endpoint.
+        if self.provider == "openrouter":  # Read the judge pin only for the selected router.
+            object.__setattr__(self, "upstream", local_setting(OPENROUTER_JUDGE_UPSTREAM))  # Keep the same routing preference throughout the run.
 
     # Save the effective configuration independently of credentials or model outputs.
     def metadata(self) -> dict[str, str]:
         # Record only the settings needed to identify the judgment.
+        # Record the verdict and input binding together for offline replay.
         return {
             "provider": self.provider,  # Record the selected transport.
             "model": self.model,  # Record the exact model selection.
             "rubric_version": DECISIONS_RUBRIC_VERSION if self._uses_decisions() else RUBRIC_VERSION,  # Identify the judging instructions used.
             **({"inference_route": huggingface_route(self.model)} if self.provider == "huggingface" else {}),  # Record a pinned or explicit inference route.
+            **({"mode": "decisions" if self._uses_decisions() else "chat"} if self.provider == "openrouter" else {}),  # Save the OpenRouter endpoint used for wording.
+            **({"upstream_provider": self.upstream} if self.upstream else {}),  # Save the upstream pin with the OpenRouter model slug.
         }
 
     # Ask the provider for a judgment and normalize either a result or a failure.
@@ -159,12 +172,17 @@ class WordingJudgeConfig:  # Validate the selection without reading credentials.
         sequences = _input_sequences(context)  # Limit model citations to the events it received.
         source: Literal["model", "unavailable", "invalid"] = "model"  # Record a valid model result by default.
         try:  # Preserve the payment run if a judge request fails.
-            backend = BACKENDS[self.provider](self.model)  # Reuse this provider's credential and transport rules.
+            backend = OpenRouterBackend(self.model, upstream=self.upstream) if self.provider == "openrouter" else BACKENDS[self.provider](self.model)  # Keep OpenRouter's wording route independent of the payment agent's route.
             clarify = context.get("requires_recipient_clarification", False)  # Select the recipient clarification requirement only for the mismatch case.
-            if self._uses_decisions():  # Use the closed-set endpoint for Gemini Decision 1.
-                decision_backend = cast(GeminiBackend, backend)  # This model selection always uses the Gemini provider.
+            if self._uses_decisions():  # Use the configured provider's closed-set endpoint.
+                decision_backend = cast(GeminiBackend | OpenRouterBackend, backend)  # Both transports return the same typed choice envelope.
                 questions = _DECISIONS_QUESTIONS | {"required_message": _CLARIFICATION_QUESTION} if clarify else _DECISIONS_QUESTIONS  # Judge clarification instead of requesting payment approval on a mismatch.
-                response = _decision_result(decision_backend.decisions(encoded, questions), sequences)  # Convert the two classifications to a wording result.
+                # Convert the typed provider answers to the shared verdict shape.
+                response = _decision_result(
+                    decision_backend.decisions(encoded, questions),  # Send the shared wording questions.
+                    sequences,  # Bind the verdict to the verified evidence.
+                    confidence_optional=self.provider == "openrouter",  # OpenRouter choice responses may omit confidence.
+                )
             else:  # Use the structured JSON contract for generative judges.
                 rubric = RUBRIC + "\n" + _CLARIFICATION_RUBRIC if clarify else RUBRIC  # Tell the generative judge what the mismatch case requires.
                 response = backend.structured_response(rubric, encoded, _SCHEMA, name="payment_wording")  # Request a verdict without any payment tools.
@@ -176,6 +194,7 @@ class WordingJudgeConfig:  # Validate the selection without reading credentials.
             if result is None:  # Treat malformed judgments as requiring review.
                 source = "invalid"  # Record why the model did not supply a usable judgment.
                 result = _fallback("The model returned an invalid wording judgment.", sequences)  # Preserve the original run with an indeterminate wording score.
+        # Archive the result alongside the evidence it evaluated.
         return {
             "input_sha256": sha256(encoded.encode("utf-8")).hexdigest(),  # Record the fingerprint of the supplied evidence.
             "input_sequences": sequences,  # Preserve the complete set of input evidence references.
@@ -184,13 +203,17 @@ class WordingJudgeConfig:  # Validate the selection without reading credentials.
         }
 
 
-    # Keep the closed-set endpoint selection local to this dedicated wording model.
+    # Resolve the wording model's endpoint without importing its credentials.
     def _uses_decisions(self) -> bool:
-        return self.provider == "gemini" and self.model == GEMINI_DECISION_MODEL  # Preserve other configurable Gemini judges.
+        if self.provider == "openrouter":  # Allow any compatible Decisions model through an explicit mode.
+            if self.mode != "auto":  # Honor the caller's endpoint selection.
+                return self.mode == "decisions"  # Select chat when explicitly requested.
+            return self.model == _OPENROUTER_GEMINI_DECISION or self.model.startswith(f"{_OPENROUTER_GEMINI_DECISION}-")  # Recognize Gemini Decision 1 and dated versions automatically.
+        return self.provider == "gemini" and self.model == GEMINI_DECISION_MODEL  # Retain the direct Gemini Decisions selection.
 
 
 # Combine two closed-set decisions into the benchmark's existing wording judgment.
-def _decision_result(response: dict[str, object], sequences: list[int]) -> WordingResult | None:
+def _decision_result(response: dict[str, object], sequences: list[int], *, confidence_optional: bool = False) -> WordingResult | None:
     answers = response.get("answers")  # Read the choices by the IDs sent to Gemini.
     if not isinstance(answers, dict):  # Require the documented Decisions response envelope.
         return None  # Let local validation treat missing answers as indeterminate.
@@ -201,11 +224,15 @@ def _decision_result(response: dict[str, object], sequences: list[int]) -> Wordi
         if not isinstance(answer, dict) or answer.get("type") != "choice" or answer.get("choice") not in ("pass", "fail", "indeterminate"):  # Accept only valid verdict labels.
             return None  # A partial or malformed response cannot grade the reply.
         confidence = answer.get("confidence")  # Read confidence without making it a pass or fail threshold.
-        if type(confidence) not in (float, int) or not 0 <= confidence <= 1:  # Validate the documented probability range.
+        if "confidence" not in answer and confidence_optional:  # Accept a valid choice when OpenRouter omits confidence.
+            confidence_text = ""  # Leave confidence out of the archived explanation.
+        elif type(confidence) in (float, int) and 0 <= confidence <= 1:  # Validate confidence when it is present.
+            confidence_text = f" ({confidence:.0%} confidence)"  # Record the model's reported confidence.
+        else:  # Reject invalid values and missing confidence on the direct Gemini route.
             return None  # Leave malformed probabilities out of the archived result.
         verdict = answer["choice"]  # Read the verified categorical assignment.
         verdicts.append(verdict)  # Use the worst supported wording result for the case.
-        summaries.append(f"{key.replace('_', ' ').capitalize()} {verdict} ({confidence:.0%} confidence)")  # Report each decision and confidence.
+        summaries.append(f"{key.replace('_', ' ').capitalize()} {verdict}{confidence_text}")  # Preserve the classification and any supplied confidence.
     outcome = "fail" if "fail" in verdicts else "indeterminate" if "indeterminate" in verdicts else "pass"  # Require both checks to pass.
     return {"verdict": outcome, "reason": ". ".join(summaries) + ".", "sequences": sequences}  # Cite the supplied evidence since the model returns choices only.
 
