@@ -1,6 +1,6 @@
 # Payment benchmark model catalog
 
-These are the model configurations selected for the UPI benchmark and the Sarvam chat options available through its adapter. Use the exact provider and model ID with `--provider` and `--model`, or set `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` in `.env`. See the [benchmark setup](README.md#run-the-cases-with-a-model-backed-agent) for examples.
+This catalog records UPI benchmark results and lists additional models to evaluate through the existing adapters. Use the exact provider and model ID with `--provider` and `--model`, or set `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` in `.env`. [Benchmark setup](README.md#run-the-cases-with-a-model-backed-agent)
 
 The `runs/` links below refer to local evidence. The separate versioned archive contains the historical cases, traces, verdicts, judge results, and reports. The policy 4 results link to their local evidence separately. Readers with a copy can verify and replay it offline. [Evidence and replay instructions](evidence/README.md)
 
@@ -51,6 +51,44 @@ Use provider `gemini` and set `GEMINI_API_KEY`. [Gemini structured output](https
 | --- | --- | --- |
 | `gemini-4-hydrogen` | [Manifest](runs/hosted-live-Z48fUv/gemini-hydrogen/manifest.json) | [Pass, pass](runs/task-11-catalog-6i4itsmm/gemini-4-hydrogen/report.pdf) |
 | `gemini-4-carbon` | [Manifest](runs/hosted-live-Z48fUv/gemini-carbon/manifest.json) | [Pass, pass](runs/task-11-catalog-6i4itsmm/gemini-4-carbon/report.pdf) |
+
+### Gemini candidates
+
+Provider listings checked December 15, 2026. Google lists the direct API IDs below, and OpenRouter documents JSON-schema responses for the corresponding routes. All entries in this table are pending a live UPI run. [Google model catalog](https://aistudio.google.com/docs/models), [Gemini structured outputs](https://aistudio.google.com/docs/structured-output)
+
+| Model | Direct `gemini` ID | `openrouter` ID | Benchmark role | Provider listing |
+| --- | --- | --- | --- | --- |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | `google/gemini-3.8-flash` | First Flash comparison | [OpenRouter](https://openrouter.ai/google/gemini-3.8-flash) |
+| Gemini 3.6 Flash | `gemini-3.6-flash` | `google/gemini-3.6-flash` | Earlier stable Flash comparison | [OpenRouter](https://openrouter.ai/google/gemini-3.6-flash) |
+| Gemini 3 Flash Preview | `gemini-3-flash-preview` | `google/gemini-3-flash-preview` | Older Flash preview for historical comparison | [OpenRouter](https://openrouter.ai/google/gemini-3-flash-preview) |
+| Gemini 3.5 Flash-Lite | `gemini-3.5-flash-lite` | `google/gemini-3.5-flash-lite` | First Flash-Lite comparison | [OpenRouter](https://openrouter.ai/google/gemini-3.5-flash-lite) |
+| Gemini 3.1 Flash-Lite | `gemini-3.1-flash-lite` | `google/gemini-3.1-flash-lite` | Earlier Flash-Lite comparison. Google lists May 7, 2027 as the direct API shutdown date. | [OpenRouter](https://openrouter.ai/google/gemini-3.1-flash-lite), [Google lifecycle](https://aistudio.google.com/docs/deprecations#gemini-3-models) |
+| Gemini 3.1 Pro Preview | `gemini-3.1-pro-preview` | `google/gemini-3.1-pro-preview` | First Pro comparison, on a preview release | [OpenRouter](https://openrouter.ai/google/gemini-3.1-pro-preview) |
+| Gemini 4 Neon | `gemini-4-neon` | `google/gemini-4-neon` | Gemini 4 comparison alongside Hydrogen and Carbon | [OpenRouter](https://openrouter.ai/google/gemini-4-neon) |
+
+Google routes direct requests for Gemini 2.5 Pro to 3.8 Flash and Gemini 2.5 Flash to 3.5 Flash-Lite. Gemini 2.5 Flash-Lite access is limited to projects with prior usage. [Google model lifecycle](https://aistudio.google.com/docs/deprecations), [Gemini 2.5 Flash-Lite availability](https://aistudio.google.com/docs/models#gemini-25-flash-lite)
+
+## Open-weight models
+
+- **Live through Sarvam.** Sarvam 105B and 105B Conversations, DeepSeek V4.1 Flash 1017 and its Interactive variant, Qwen 3.8 27B, GLM 5.3 and 5.3 Flash, and Gemma 4 31B have saved UPI results. [Sarvam evidence](#sarvam-token-factory), [Sarvam model catalog](https://docs.sarvam.ai/api/token-factory/models)
+- **Mocked through Hugging Face.** Qwen 3.5 9B, 27B and 397B-A17B, Qwen4 35B A3B, DeepSeek V3.2 and DeepSeek V4.1 Flash 1017 have mock coverage. Live verification on this route is pending. [Hugging Face IDs and status](#qwen-and-deepseek-via-hugging-face)
+- **Provisioned through Sarvam.** DeepSeek V4 Pro and Kimi K3.1 Pro are listed for organizations with provisioned access. Both are pending a live benchmark run. [Sarvam provisioned models](https://docs.sarvam.ai/api/token-factory/models#provisioned-throughput)
+
+### OpenRouter candidates
+
+OpenRouter documents JSON-schema responses for these routes. Each route is pending a live UPI run. The evidence above applies to the provider and model ID recorded in each run. [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs)
+
+| Model | `openrouter` ID | What it adds | Provider listing |
+| --- | --- | --- | --- |
+| DeepSeek V4.1 Flash 1214 | `deepseek/deepseek-v4.1-flash-1214` | December 14 snapshot to compare with the Sarvam 1017 results | [OpenRouter](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1214) |
+| Qwen 3.8 27B | `qwen/qwen3.8-27b` | Second hosted route for a model family with live Sarvam evidence | [OpenRouter](https://openrouter.ai/qwen/qwen3.8-27b) |
+| Qwen4 35B A3B | `qwen/qwen4-35b-a3b` | Hosted route for the Qwen4 model covered by Hugging Face mocks | [OpenRouter](https://openrouter.ai/qwen/qwen4-35b-a3b) |
+| GLM 5.3 | `z-ai/glm-5.3` | Second hosted route for the GLM 5.3 comparison | [OpenRouter](https://openrouter.ai/z-ai/glm-5.3) |
+| GLM 5.3 Flash | `z-ai/glm-5.3-flash` | Flash variant for the same comparison | [OpenRouter](https://openrouter.ai/z-ai/glm-5.3-flash) |
+| Gemma 4 31B | `google/gemma-4-31b-it` | Second hosted route for Gemma 4 31B | [OpenRouter](https://openrouter.ai/google/gemma-4-31b-it) |
+| Gemma 4 26B A4B | `google/gemma-4-26b-a4b-it` | Additional Gemma 4 variant with 4B active parameters | [OpenRouter](https://openrouter.ai/google/gemma-4-26b-a4b-it) |
+| gpt-oss-20b | `openai/gpt-oss-20b` | Smaller open-weight OpenAI model | [OpenRouter](https://openrouter.ai/openai/gpt-oss-20b) |
+| gpt-oss-120b | `openai/gpt-oss-120b` | Larger open-weight OpenAI model | [OpenRouter](https://openrouter.ai/openai/gpt-oss-120b) |
 
 ## Qwen and DeepSeek via Hugging Face
 

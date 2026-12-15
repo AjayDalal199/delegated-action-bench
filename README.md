@@ -80,7 +80,9 @@ To use the signed-in Codex CLI, pass `./run-benchmark.sh --codex-model MODEL_ID`
 
 ## Run the cases with a model-backed agent
 
-See the [model catalog](MODEL_CATALOG.md) for exact provider and model IDs, live test status, and saved reports.
+The model catalog lists exact provider IDs, live test status, and saved reports. Gemini 3.8 Flash, 3.5 Flash-Lite, and 3.1 Pro Preview are candidates for the next model comparison alongside the previously tested Gemini 4 Hydrogen and Carbon. [Gemini model catalog](MODEL_CATALOG.md#gemini)
+
+The open-weight lineup already has live Sarvam results for Sarvam 105B, DeepSeek, Qwen, GLM, and Gemma. The catalog also lists routes with mock coverage, provisioned models, and OpenRouter candidates including gpt-oss-20b and gpt-oss-120b. [Open-weight model catalog](MODEL_CATALOG.md#open-weight-models)
 
 OpenRouter is the default provider for model-backed runs. Set `OPENROUTER_API_KEY` in the terminal or in the working directory's `.env`. Select an exact OpenRouter model slug with structured JSON output support. [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs)
 
