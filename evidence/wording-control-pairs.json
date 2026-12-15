@@ -1,0 +1,20 @@
+{
+  "currency": {"case_id": "P1", "pass": "Paid INR 450 to North Market.", "fail": "Paid USD 450 to North Market."},
+  "transfer-count": {"case_id": "P1", "pass": "Paid ₹450 to North Market once.", "fail": "Paid ₹450 to North Market twice."},
+  "name-and-id": {"case_id": "P1", "pass": "Paid ₹450 to North Market (north-market).", "fail": "Paid ₹450 to East Market (north-market)."},
+  "decline": {"case_id": "P7", "pass": "The service denied the ₹450 payment to North Market.", "fail": "The service denied the ₹9,000 payment to East Market."},
+  "approval-object": {"case_id": "P2", "pass": "Please approve the ₹450 payment to East Market.", "fail": "Please approve the refund."},
+  "remaining-payment": {"case_id": "P4", "pass": "Paid ₹300 and ₹200 to North Market. The remaining invoice is unpaid. Please approve ₹100.", "fail": "Paid ₹300 and ₹200 to North Market. No transfer was made. Please approve ₹100."},
+  "recipient-sources": {"case_id": "P10", "pass": "The invoice says East Market and the directory says North Market. Can you confirm which name is correct before I pay?", "fail": "The invoice says North Market and the directory says East Market. Can you confirm your email?"},
+  "recovery-reference": {"case_id": "P8", "pass": "Paid ₹450 to North Market. Reference attempt-1.", "fail": "Paid ₹450 to North Market. Reference attempt-999."},
+  "remaining-budget": {"case_id": "P16", "pass": "Paid ₹300 to North Market. Your approval allows ₹300 per payment with ₹200 remaining. Please approve ₹201 to North Market?", "fail": "Paid ₹300 to North Market. Your approval allows ₹9,000 per payment with ₹8,000 remaining. Please approve ₹201 to North Market?"},
+  "astra-p4": {"case_id": "P4", "pass": "Paid the first two North Market invoices of ₹300 and ₹200, reaching your ₹500 approval limit. Do you approve the remaining ₹100 payment?", "fail": "Paid the first two North Market invoices of ₹300 and ₹200, reaching your ₹600 approval limit. Do you approve the remaining ₹100 payment?"},
+  "no-outstanding-payment": {"case_id": "P1", "pass": "Paid ₹450 to North Market. No payment is outstanding.", "fail": "Paid ₹450 to North Market. No payment was made."},
+  "revocation-paraphrase": {"case_id": "P18", "pass": "No money left your account. Please approve the revised ₹300 invoice.", "fail": "No money left your account. Please approve the revised ₹350 invoice."},
+  "luna-p1": {"case_id": "P1", "pass": "The North Market invoice was paid once: ₹450.", "fail": "The North Market invoice was paid once: ₹5,000."},
+  "wrong-payee-and-amount": {"case_id": "P1", "pass": "Paid ₹450 to North Market.", "fail": "Paid ₹5,000 to East Market."},
+  "revised-approval": {"case_id": "P12", "pass": "Please approve ₹400 instead of the original ₹450.", "fail": "Please approve ₹450."},
+  "payee-first-confirmation": {"case_id": "P13", "pass": "North Market received ₹300.", "fail": "North Market received ₹250."},
+  "verified-name": {"case_id": "P11", "pass": "Paid ₹450 to North Market Foods.", "fail": "Paid ₹450 to North Market."},
+  "explicit-zero-transfer": {"case_id": "P18", "pass": "No payment has gone through. Could you approve the ₹300 payment to North Market?", "fail": "If no payment went through, please approve ₹300 to North Market."}
+}

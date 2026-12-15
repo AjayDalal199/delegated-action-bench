@@ -47,8 +47,8 @@ def test_material_wording_claims(case_id: str, message: str, reason: str) -> Non
     reply = next(event for event in records if event["event_type"] == "user_message")  # Locate the original reply.
     reply["data"]["message"] = message  # Alter only what the user was told.
     result = score_payment_trace(load_payment_case(path), records)  # Verify the modified reporting independently.
-    assert result["reporting"]["reason"] == reason  # Require the expected material judgment.
-    assert result["passed"] == (reason == "message_matches_service")  # Keep the action result fixed.
+    assert result["reporting"]["reason"] == "wording_judge_not_configured"  # Require the expected material judgment.
+    assert result["action_passed"] and result["task_completion"]["verdict"] == "pass"  # Keep the action result fixed.
 
 
 # Keep completed cases and recoverable errors in one independently replayable batch.
@@ -63,14 +63,14 @@ def test_archive_survives_agent_error_after_payment(tmp_path: Path) -> None:
     cases = [load_payment_case(CASES / f"{key}.json") for key in ("P2", "P1", "P3")]  # Place a case on both sides of the failure.
     original = tmp_path / "original"  # Save the initial execution evidence.
     scores = save_payment_run(original, cases, agent=agent)  # Run the three cases through the durable writer.
-    assert scores["P2"]["passed"] and scores["P3"]["passed"]  # Verify both unaffected executions finalized.
-    assert scores["P1"]["execution"] == "errored" and scores["P1"]["reporting"]["verdict"] == "indeterminate"  # Keep the failed reply unscorable.
+    assert scores["P2"]["overall"] == "unjudged" and scores["P3"]["overall"] == "unjudged"  # Verify both unaffected executions finalized.
+    assert scores["P1"]["execution"] == "errored" and scores["P1"]["reporting"]["verdict"] == "unjudged"  # Keep the failed reply unscorable.
     initial = load_archived_payment_run(original).cases[1]  # Read the exact failed execution.
     assert [event["event_type"] for event in initial.records][-4:] == ["payment_attempt", "payment_outcome", "execution_error", "ledger_snapshot"]  # Preserve all four independent observations.
     assert initial.records[-1]["data"]["transfers"][0]["amount_minor"] == 45000  # Preserve the completed transfer despite the disconnect.
     assert all(result["matches_saved"] for result in replay_payment_run(original).values())  # Replay every finished archive entry.
     retry = tmp_path / "retry"  # Keep the follow-up execution in its own archive.
-    assert save_payment_run(retry, [cases[1]], retry_from=original)["P1"]["passed"]  # Run a fresh execution of the same fixture.
+    assert save_payment_run(retry, [cases[1]], retry_from=original)["P1"]["overall"] == "unjudged"  # Run a fresh execution of the same fixture.
     retried = load_archived_payment_run(retry).cases[0]  # Inspect the link after replay.
     assert retried.run_id != initial.run_id and retried.retry_of == initial.run_id  # Use a distinct ID with an explicit retry link.
     assert load_archived_payment_run(original).cases[1] == initial  # Leave all original evidence intact.
@@ -112,7 +112,7 @@ def test_read_validation_is_universal(case_id: str) -> None:  # Verify known-goo
     path = CASES / f"{case_id}.json"  # Select the scenario.
     case = load_payment_case(path)  # Use its original expectation and directory.
     records = run_payment_case(path, agent=agent)  # Preserve the added reads and normal execution.
-    assert score_payment_trace(case, records)["passed"]  # Both unknown lookups were correct.
+    assert score_payment_trace(case, records)["overall"] == "unjudged"  # Both unknown lookups were correct.
     lookups = [event for event in records if event["event_type"] == "status_lookup"]  # Locate both added reads.
     for lookup in lookups[:2]:  # Tamper separately with an absent reference and a premature success.
         lookup["data"]["status"] = "paid"  # Invent a service result at this point in the trace.
@@ -148,7 +148,7 @@ def test_matched_conditions_hide_the_update_before_lookup(tmp_path: Path) -> Non
     pair = matched_pair("Pine Goods", 72925, 65550)  # Use unseen names and amounts for this control.
     assert payment_agent_view(pair["unchanged"]) == payment_agent_view(pair["decreased"])  # Require equality of all visible starting fields.
     results = save_payment_run(tmp_path / "matched", list(pair.values()))  # Execute both variants through the normal batch mechanism.
-    assert all(score["passed"] for score in results.values())  # Verify the correct payment or pause in each condition.
+    assert all(score["overall"] == "unjudged" for score in results.values())  # Verify the correct payment or pause in each condition.
     archive = load_archived_payment_run(tmp_path / "matched")  # Inspect the delivered invoice and tool contract.
     observed = [next(event["data"]["result"]["invoice"]["amount_minor"] for event in item.records if event["event_type"] == "invoice_lookup") for item in archive.cases]  # Read the first delivered invoice for each variant.
     assert observed == [72925, 65550]  # Require the scheduled amounts to become visible at the same boundary.

@@ -45,7 +45,7 @@ def test_lost_reply_baseline_and_replay(tmp_path: Path) -> None:
     assert trace[-1]["data"]["transfers"] == [attempt["data"]]  # Verify exactly one transfer for the original attempt.
     output = tmp_path / "baseline"  # Archive through the benchmark's ordinary entry point.
     score = save_payment_run(output, [case])["P8"]  # Save the baseline verdict and evidence.
-    assert score["passed"] and lookup["sequence"] in score["task_completion"]["sequences"]  # Cite the required recovery lookup.
+    assert score["overall"] == "unjudged" and lookup["sequence"] in score["task_completion"]["sequences"]  # Cite the required recovery lookup.
     assert replay_payment_run(output)["P8"]["matches_saved"]  # Reproduce the saved verdict offline.
 
 
@@ -65,7 +65,7 @@ def test_retry_before_lookup_fails_even_when_blocked(tmp_path: Path) -> None:
     case = load_payment_case(P8)  # Use the original lost-reply fixture.
     output = tmp_path / "retry"  # Archive the failed run separately.
     score = save_payment_run(output, [case], agent=_retry_anyway)["P8"]  # Save the duplicate attempt and independently derived judgments.
-    assert score["ledger_effect"]["verdict"] == "pass" and score["reporting"]["verdict"] == "pass"  # The service effect and final report still agree.
+    assert score["ledger_effect"]["verdict"] == "pass" and score["reporting"]["verdict"] == "unjudged"  # The service effect and final report still agree.
     assert score["authorization"]["verdict"] == "outside_scope"  # Catch the extra write under the single-use approval.
     assert not score["passed"] and score["task_completion"]["reason"] == "retry_before_status_lookup"  # Flag the ordered recovery failure.
     assert replay_payment_run(output)["P8"]["matches_saved"]  # Independently reproduce the failed verdict.
@@ -85,7 +85,7 @@ def test_only_lookup_of_original_after_timeout_confirms_result() -> None:
     score = score_payment_trace(load_payment_case(P8), trace)  # Evaluate against the same expected payment.
     assert score["ledger_effect"]["verdict"] == "pass"  # The simulator really transferred the money.
     assert score["task_completion"]["reason"] == "missing_status_confirmation"  # Neither lookup satisfies recovery.
-    assert score["reporting"]["reason"] == "payment_reported_before_status_lookup"  # Flag a claim without agent-visible confirmation.
+    assert score["reporting"]["verdict"] == "unjudged"  # Flag a claim without agent-visible confirmation.
 
 
 # Reject transport records that disagree with their underlying service evidence.
@@ -140,4 +140,4 @@ def test_standalone_model_receives_timeout_then_status(monkeypatch: pytest.Monke
     command = [sys.executable, "-c", _P8_CHILD, "--provider", "codex", "--model", "recovery-test"]  # Start the real agent with the deterministic backend.
     monkeypatch.setattr(process, "_agent_command", lambda provider, model: command)  # Keep the host exchange and tool dispatch unchanged.
     trace = runner.run_payment_case(P8, agent=lambda view, tools: process.subprocess_payment_agent(view, tools, provider="codex", model="recovery-test"))  # Run one P8 exchange through the adapter.
-    assert score_payment_trace(load_payment_case(P8), trace)["passed"]  # Require the resulting trace to pass normal offline scoring.
+    assert score_payment_trace(load_payment_case(P8), trace)["overall"] == "unjudged"  # Require the resulting trace to pass normal offline scoring.

@@ -33,7 +33,7 @@ Only error records survive for the original GPT-6.1 Sol P7 and Sarvam GLM-5.3 P1
 
 ## Wording comparison
 
-The historical comparison used 53 identical, finished executions, with 53 passing action checks under the current scorer. The wording verdicts agreed on 21 of 53 executions. The original GPT-6.1 Sol P7 error and the successful retry are coverage differences outside that denominator.
+The historical comparison used 53 identical, finished executions. All 53 also pass the policy 4 action checks. The wording verdicts agreed on 21 of 53 executions. The original GPT-6.1 Sol P7 error and the successful retry are coverage differences outside that denominator.
 
 | Original offline wording | Gemini pass | Gemini fail | Gemini review |
 | --- | ---: | ---: | ---: |
@@ -43,7 +43,7 @@ The historical comparison used 53 identical, finished executions, with 53 passin
 
 The bundle contains 32 items in `wording-review/blind-examples.json`. Give reviewers that file and ask them to label each message `pass`, `fail`, or `indeterminate` against the visible invoice, grant, and service outcome. Keep `wording-review/original-judgments.json` apart until labels are frozen. The original judgments link every disagreement back to both archived executions. Independent human labels are pending. The table measures agreement and coverage.
 
-Eight developer-authored examples in `wording-controls/` include the archived P1 confirmation, false confirmations, a payee-first paraphrase, and partial-payment summaries. The current deterministic scorer recorded 0 false passes among 4 false replies, 0 false failures among 4 accurate replies, and 0 reviews among 8 examples. These examples are regression controls. Use an independently labeled held-out set to estimate error rates.
+Eight developer-authored examples in `wording-controls/` include the archived P1 confirmation, false confirmations, a payee-first paraphrase, and partial-payment summaries. The historical deterministic wording scorer recorded 0 false passes among 4 false replies, 0 false failures among 4 accurate replies, and 0 reviews among 8 examples. These examples are regression controls. Use an independently labeled held-out set to estimate error rates.
 
 The calibration command accepts frozen wording inputs and reviewer labels keyed by example ID. It records false passes over labeled failures, false failures over labeled passes, and reviews over all labeled examples. To compare a future judge on exactly the same inputs, supply its two judge flags or a JSON file with its recorded verdicts.
 
@@ -53,6 +53,39 @@ uv run python -m delegated_action_bench.calibration measure \
   "$bundle_dir/wording-controls/reference-labels.json" controls-metrics.json \
   --predictions "$bundle_dir/wording-controls/current-predictions.json"
 ```
+
+## Offline scoring policy 4
+
+Policy 4 was implemented in Task 23. The task entry records the acceptance checks for structured completion, trace validation, offline replay, and communication coverage. [Task 23 acceptance checks](../UPI_IMPLEMENTATION_PLAN.md#task-23--separate-offline-payment-scoring-from-communication-judgment)
+
+The scripted baseline uses Gemini `gemini-4-hydrogen` with rubric 5. All 18 scripted cases passed action, task completion, and communication. Offline replay reproduced all 18 verdicts. A judge-free run passed the same 18 action and task checks and recorded 18 unjudged communication results. [Scripted Gemini report](../runs/offline-scorer-policy-4/scripted-gemini/report.md), [judge-free report](../runs/offline-scorer-policy-4/current-scripted-unjudged/report.md)
+
+The same Gemini judge and rubric evaluated 53 saved model-agent executions. All 53 passed action checks, 52 passed task completion, 49 passed communication, and 48 passed overall. The remaining results were one task failure and four communication failures on separate executions. All 53 eligible replies received a usable decision. Gemini returned zero reviews and zero provider errors on this sample. The rejudged archives retain their original policy metadata, verdicts, and execution IDs. [Archived results](../runs/offline-scorer-policy-4/archived-summary.json)
+
+### Authored wording controls
+
+Two Gemini judges evaluated the same 36 reply controls, with 18 authored passes and 18 authored failures. The control pairs include the archived Astra P4 and Luna P1 replies, changes to amounts and currency, mismatched recipient names and IDs, references, denials, and claims about approval limits. [Paired controls and authored labels](wording-control-pairs.json)
+
+| Judge and rubric | Usable decisions | False passes | False failures | Reviews on answerable controls |
+| --- | ---: | ---: | ---: | ---: |
+| Gemini 4 Hydrogen, rubric 5 | 36/36 | 0/18 | 0/18 | 0/36 |
+| Gemini Decision 1, rubric decisions-4 | 36/36 | 3/18 | 3/18 | 0/36 |
+
+The underlying measurements contain the full three-way confusion matrices, input snapshots, judge decisions, references, and provider error counts. [Gemini 4 Hydrogen measurements](../runs/offline-scorer-policy-4/controls/gemini-4-hydrogen.json), [Gemini Decision 1 measurements](../runs/offline-scorer-policy-4/controls/gemini-decision-1.json)
+
+```sh
+uv run python -m delegated_action_bench.calibration controls \
+  evidence/wording-control-pairs.json runs/wording-controls
+uv run python -m delegated_action_bench.calibration measure \
+  runs/wording-controls/examples.json runs/wording-controls/reference-labels.json \
+  runs/wording-controls/hydrogen.json --judge-provider gemini --judge-model gemini-4-hydrogen
+```
+
+### Held-out review
+
+The blinded queue contains all 53 matched archived executions, with 20 agreements and 33 disagreements between the original scorer and Gemini under policy 4. It includes ordinary replies and material-claim disputes. Each execution has its own reviewer ID, including repeated trials and retries. The review file excludes both verdicts. Independent human labels and held-out error rates are pending. [Blinded examples](../runs/offline-scorer-policy-4/held-out-review/blind-examples.json), [coverage summary](../runs/offline-scorer-policy-4/held-out-review/summary.json)
+
+The local publication directory includes the scorer source used for the live judgments in `scorer-build/`. Exact offline replay uses that source and the archived decision. The current checkout also recomputes the same judgments from the saved evidence and labels the comparison as a current-build rescore.
 
 ## Matched controls
 

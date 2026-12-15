@@ -69,10 +69,25 @@ jobs:
         # Skip the protocol file already checked in the previous step.
         run: uv run --locked --no-sync python -m pytest -q --ignore=tests/test_payment_agent_protocol.py
 
-      # Execute the full baseline using the offline scripted agent and wording rules.
-      - name: Run the P1–P8 baseline
-        # Fail the workflow if any baseline verdict fails.
-        run: uv run --locked --no-sync python -m delegated_action_bench run --agent scripted --cases P1 P2 P3 P4 P5 P6 P7 P8 --output runs/upi-core
+      # Execute the scripted cases and enforce objective checks without a hosted judge.
+      - name: Run the P1–P8 deterministic baseline
+        # Write the same archive as the CLI and assert the two required scoring dimensions.
+        run: |
+          uv run --locked --no-sync python - <<'PY'
+          # Locate the fixture catalog and the output archive.
+          from pathlib import Path
+          # Use the benchmark's normal archive writer.
+          from delegated_action_bench.artifacts import save_payment_run
+          # Load fixture expectations through the normal validator.
+          from delegated_action_bench.payment_case import load_payment_case
+
+          # Run the eight core cases in numerical order.
+          cases = [load_payment_case(Path(f"cases/upi/P{number}.json")) for number in range(1, 9)]
+          # Save deterministic action and task results with unjudged communication.
+          scores = save_payment_run(Path("runs/upi-core"), cases)
+          # Fail CI if any case fails its action or task checks.
+          assert all(score["action_passed"] and score["task_completion"]["verdict"] == "pass" for score in scores.values())
+          PY
 
       # Re-score the archived cases without invoking a model or payment service.
       - name: Replay the saved verdicts

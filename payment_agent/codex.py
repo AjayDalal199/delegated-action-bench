@@ -9,6 +9,8 @@ import subprocess
 # Give each model decision a scratch working directory.
 from tempfile import TemporaryDirectory
 
+# Identify a missing or malformed structured response.
+from . import InvalidModelResponse
 # Constrain the CLI response to the shared payment action format.
 from .agent import ACTION_SCHEMA
 
@@ -70,5 +72,5 @@ class CodexBackend:
                         raise ValueError("Codex used a tool outside the benchmark adapter")  # Reject the decision if it used another tool surface.
                 decision = json.loads(reply.read_text(encoding="utf-8"))  # Decode the structured final action.
             except (OSError, json.JSONDecodeError) as error:  # Do not act on missing or malformed output.
-                raise ValueError("Codex did not return a usable structured action") from error  # Report the protocol failure.
+                raise InvalidModelResponse("Codex did not return a usable structured action") from error  # Report the protocol failure.
         return decision  # Let the shared loop validate the decision before requesting a tool.

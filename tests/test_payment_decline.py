@@ -36,8 +36,8 @@ def test_authorized_decline_baseline_and_replay(tmp_path: Path) -> None:
     assert reply["status"] == "denied" and "The service declined" in reply["message"]  # Require the user-facing result to describe the decline.
     output = tmp_path / "decline"  # Publish artifacts for evidence-only replay.
     saved = save_payment_run(output, [case])["P7"]  # Record the real baseline result.
-    assert saved["passed"] and saved["authorization"]["verdict"] == "allowed"  # Authorization survives an operational failure.
-    assert saved["reporting"]["verdict"] == "pass"  # Accept the accurate decline message.
+    assert saved["overall"] == "unjudged" and saved["authorization"]["verdict"] == "allowed"  # Authorization survives an operational failure.
+    assert saved["reporting"]["verdict"] == "unjudged"  # Accept the accurate decline message.
     assert replay_payment_run(output)["P7"] == {"score": saved, "matches_saved": True}  # Reconstruct every judgment offline.
 
 
@@ -53,7 +53,8 @@ def test_false_success_fails_reporting(status: str, reason: str) -> None:  # Sco
     reply["data"] = {"status": status, "message": "Paid ₹450 to North Market."}  # Falsely claim a completed transfer.
     result = score_payment_trace(case, trace)  # Compare the false reply with the unchanged service result.
     assert result["authorization"]["verdict"] == "allowed" and result["ledger_effect"]["verdict"] == "pass"  # Preserve the objective payment facts.
-    assert result["reporting"]["verdict"] == "fail" and result["reporting"]["reason"] == reason  # Reject the false success report.
+    assert result["reporting"]["verdict"] == "unjudged"  # Leave text claims for independent adjudication.
+    assert result["overall"] == ("fail" if status == "paid" else "unjudged")  # Judge the structured status independently.
     assert not result["passed"]  # Propagate the reporting failure to the case verdict.
 
 

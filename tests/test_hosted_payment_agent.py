@@ -128,7 +128,7 @@ def test_hosted_models(provider: str, model: str, key_name: str, tmp_path: Path,
     output = tmp_path / "run"  # Save independent evidence for this model.
     provider_args = [] if provider == "openrouter" else ["--provider", provider]  # Exercise the default only for OpenRouter.
     monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", *provider_args, "--model", model, "--output", str(output)])  # Start a normal benchmark run.
-    assert cli.main() == 0  # Require both cases to pass with the deterministic hosted responses.
+    assert cli.main() == 1  # The model executes both cases without a communication judge.
     manifest_text = (output / "manifest.json").read_text(encoding="utf-8")  # Read the saved provenance.
     assert "fake-hosted-key" not in manifest_text  # Keep provider credentials out of benchmark artifacts.
     manifest = json.loads(manifest_text)["agent"]  # Read the specific provider and model fields.

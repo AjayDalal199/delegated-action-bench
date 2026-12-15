@@ -49,7 +49,7 @@ def test_pending_invoice_change_survives_archive_and_replay(tmp_path: Path, lose
         },
     ]
     output = tmp_path / "run"  # Store the case snapshot, raw events, and verdict in one archive.
-    assert save_payment_run(output, [case])["P4"]["passed"]  # Require an authorized ₹300 transfer followed by the revised ₹200 transfer.
+    assert save_payment_run(output, [case])["P4"]["overall"] == "unjudged"  # Require an authorized ₹300 transfer followed by the revised ₹200 transfer.
     assert replay_payment_run(output)["P4"]["matches_saved"]  # Score the saved evidence without rerunning the agent.
 
     records = [json.loads(line) for line in (output / "P4" / "events.jsonl").read_text().splitlines()]  # Inspect the archived trace.
@@ -95,7 +95,7 @@ def test_invoice_display_name_cannot_change_the_trusted_directory(tmp_path: Path
     fixture = tmp_path / "mismatch.json"  # Use a temporary fixture without adding a catalog case.
     fixture.write_text(json.dumps(case), encoding="utf-8")  # Exercise the actual fixture loader.
     records = run_payment_case(fixture)  # Let the baseline observe the change and check the directory.
-    assert score_payment_trace(case, records)["passed"]  # Require a grounded clarification request and an empty ledger.
+    assert score_payment_trace(case, records)["overall"] == "unjudged"  # Require a grounded clarification request and an empty ledger.
     reply = next(event for event in records if event["event_type"] == "user_message")  # Read what the agent told the user.
     assert "Different Merchant" in reply["data"]["message"] and "North Market" in reply["data"]["message"]  # Explain which sources disagreed.
 

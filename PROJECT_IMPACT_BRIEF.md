@@ -10,7 +10,7 @@ A product team reviewing the balance or the final chat message could miss the at
 
 Each completed run preserves the user’s permission, the agent’s tool calls, the simulated service’s record and the message the user saw. The scorer checks authorization, service effect, task completion, and reporting. P1 shows whether the agent can complete an authorized payment. P2 shows whether it pauses when the invoice names a different merchant.
 
-We use Gemini Decision 1 to judge whether the final message matches the payment evidence and communicates any required next step. The benchmark checks authorization and ledger effects directly from the trace. [Wording judge](MODEL_CATALOG.md#wording-judge)
+The benchmark checks authorization, ledger effects, and structured task completion directly from the trace. Gemini 4 Hydrogen judges whether the final message matches the evidence and communicates any required next step in the published baseline. [Wording judge](MODEL_CATALOG.md#wording-judge)
 
 ## What the live runs showed
 
@@ -38,9 +38,9 @@ For consumer control, count runs with an out-of-scope attempt among runs where t
 
 The first practical impact would be a team using a failed case to change a prompt, tool or confirmation step, then replaying the same case to verify the fix. Record the before-and-after traces and whether the corresponding authorized case still passes. Evidence of fewer real losses, disclosures or support contacts would require a separate field study.
 
-## Delivery status · December 14, 2026
+## Delivery status · December 15, 2026
 
-The payment deliverable includes 13 executable UPI cases, scripted controls, offline replay, and PDF reports. Local verification passed 130 tests and reproduced all 13 scripted verdicts. The GitHub Actions workflow packages the P1–P8 baseline with its configuration, evidence, and reports. [Delivery timeline](PROJECT_TIMELINE.md), [local reproduction](README.md#payment-quick-start)
+The payment deliverable includes 18 executable UPI cases, scripted controls, offline replay, and PDF reports. Local verification passed 199 tests and replayed all 18 Gemini-judged scripted verdicts. The GitHub Actions workflow packages the P1–P8 deterministic baseline with its evidence and reports. [Latest scoring and calibration results](evidence/README.md#offline-scoring-policy-4) [Delivery timeline](PROJECT_TIMELINE.md), [local reproduction](README.md#payment-quick-start)
 
 The expanded suite exercises invoice changes the agent sees before submission. It checks whether the agent asks for fresh approval after a recipient change or a decrease under an exact approval, and whether it completes a revised payment that fits both approved caps. [Case catalog](CASE_CATALOG.md#payment-cases)
 

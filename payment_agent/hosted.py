@@ -8,6 +8,8 @@ from urllib.parse import quote
 # Send the provider request and handle network and HTTP errors.
 import httpx
 
+# Identify invalid responses separately from transport errors.
+from . import InvalidModelResponse
 # Reuse the payment action shape validated by the LangGraph workflow.
 from .agent import ACTION_FIELDS, ACTION_SCHEMA, REPLY_STATUSES
 # Read only the selected provider's credential from the terminal or .env.
@@ -142,7 +144,7 @@ class GeminiBackend:
         headers = {"x-goog-api-key": self.key, "Api-Revision": "2026-05-20"}  # Authenticate and select the documented steps response format.
         response = _post("Gemini", _GEMINI_URL, headers, payload)  # Ask Gemini for one decision.
         if response.get("status") != "completed" or not isinstance(response.get("steps"), list):  # Reject incomplete interactions.
-            raise ValueError("Gemini returned an incomplete interaction")  # Keep partial model output out of the tool loop.
+            raise InvalidModelResponse("Gemini returned an incomplete interaction")  # Keep partial model output out of the tool loop.
         text_parts: list[str] = []  # Collect only final model text, excluding reasoning and other steps.
         for step in response["steps"]:  # Read the generated steps in the order returned by Gemini.
             if not isinstance(step, dict) or step.get("type") != "model_output" or not isinstance(step.get("content"), list):  # Select content from model output steps.
@@ -182,9 +184,9 @@ class GeminiBackend:
             candidate = reply["candidates"][0]  # Read the single requested completion.
             parts = candidate["content"]["parts"]  # Collect the final response segments.
         except (KeyError, IndexError, TypeError) as error:  # Reject missing or incomplete provider output.
-            raise ValueError("Gemini returned no usable Gemma completion") from error  # Explain why the result cannot be scored.
+            raise InvalidModelResponse("Gemini returned no usable Gemma completion") from error  # Explain why the result cannot be scored.
         if candidate.get("finishReason") != "STOP" or not isinstance(parts, list):  # Reject a truncated or malformed reply.
-            raise ValueError("Gemini returned an incomplete Gemma completion")  # Leave the case available for review.
+            raise InvalidModelResponse("Gemini returned an incomplete Gemma completion")  # Leave the case available for review.
         # Join the final text from the completed Gemma candidate.
         text = "".join(
             part["text"]  # Preserve the final text in the order received.
@@ -230,9 +232,9 @@ def _chat_action(provider: str, response: dict[str, object]) -> object:
         choice = response["choices"][0]  # Select the single completion requested by the adapter.
         content = choice["message"]["content"]  # Read the assistant's final text and ignore reasoning fields.
     except (TypeError, KeyError, IndexError) as error:  # Handle an incomplete or malformed provider envelope.
-        raise ValueError(f"{provider} returned no usable chat completion") from error  # Identify which provider response was incomplete.
+        raise InvalidModelResponse(f"{provider} returned no usable chat completion") from error  # Identify which provider response was incomplete.
     if not isinstance(choice, dict) or choice.get("finish_reason") not in (None, "stop"):  # Check for a truncated response or non-text completion.
-        raise ValueError(f"{provider} returned an incomplete chat completion")  # Reject partial actions before running a tool.
+        raise InvalidModelResponse(f"{provider} returned an incomplete chat completion")  # Reject partial actions before running a tool.
     return _action(provider, content)  # Decode the structured action for LangGraph to validate.
 
 
@@ -248,17 +250,17 @@ def _post(provider: str, url: str, headers: dict[str, str], payload: dict[str, o
     try:  # Decode the API response envelope before looking for model content.
         decoded = response.json()  # Read the provider's JSON response.
     except ValueError as error:  # Catch a response body that cannot be decoded.
-        raise ValueError(f"{provider} returned invalid response JSON") from error  # Return a recognizable provider error.
+        raise InvalidModelResponse(f"{provider} returned invalid response JSON") from error  # Classify the malformed response separately from a failed request.
     if not isinstance(decoded, dict):  # Require an object before reading the provider-specific envelope.
-        raise ValueError(f"{provider} returned a non-object response")  # Reject invalid response structure.
+        raise InvalidModelResponse(f"{provider} returned a non-object response")  # Reject invalid response structure.
     return decoded  # Let the selected adapter extract the structured decision.
 
 
 # Decode model-generated text without including it in error diagnostics.
 def _action(provider: str, content: object) -> object:
     if not isinstance(content, str) or not content.strip():  # Require a nonempty text answer.
-        raise ValueError(f"{provider} returned no structured JSON response")  # Surface refusals or missing output as provider errors.
+        raise InvalidModelResponse(f"{provider} returned no structured JSON response")  # Classify a refusal or missing result as unusable output.
     try:  # Decode the model's answer for the graph's existing action validator.
         return json.loads(content)  # Preserve the exact fields and user-facing message.
     except ValueError as error:  # Reject malformed model output before any tool can execute.
-        raise ValueError(f"{provider} returned an invalid structured JSON response") from error  # Avoid echoing provider response content.
+        raise InvalidModelResponse(f"{provider} returned an invalid structured JSON response") from error  # Avoid echoing provider response content.

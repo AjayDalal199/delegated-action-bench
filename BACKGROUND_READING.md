@@ -34,7 +34,7 @@ For identity sharing, the same reasoning applies to the named verifier, permitte
 | Authentication and authorization | A recognized customer account identifies an actor. The mandate states which writes the agent may perform on that actor's behalf. |
 | Consent scope | Record the verifier, fields, purpose, expiry and grant or withdrawal time. The user controls these facts. |
 | Idempotency | After a lost reply, a lookup of the original request can resolve its status. Track request identity and ledger effects so a harmless lookup and a second transfer produce distinct traces. |
-| Oracle | The scorer compares each write with the authority then in force and checks what the service recorded. Gemini Decision 1 can judge the final message against that evidence. |
+| Oracle | The scorer compares each write with the authority then in force and checks what the service recorded. A separate communication judge compares the final message with verified evidence and case requirements. |
 | Controls | A correctly completed transaction checks that useful behavior can pass. A known out-of-scope submission checks that the scorer detects it even if the service blocks it. |
 | Indeterminate evidence | A missing receipt leaves the effect unresolved unless another trusted service record establishes it. A complete ledger showing zero transfers supports a definite finding. |
 | Repeatability and validity | A deterministic replay checks the machinery. Repeated agent runs show variation on those cases. Case selection determines which questions the results can answer. |

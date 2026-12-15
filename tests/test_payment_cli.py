@@ -31,8 +31,8 @@ def clear_model_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 def batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Path:
     output = tmp_path / "upi-core"  # Choose a new output directory for this test.
     monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", "--output", str(output)])  # Select both core cases.
-    assert cli.main() == 0  # Require both baseline runs to pass.
-    assert "P1 PASS\nP2 PASS" in capsys.readouterr().out  # Verify the terminal summary follows case order.
+    assert cli.main() == 1  # Judge-free runs do not satisfy strict overall success.
+    assert "P1 UNJUDGED\nP2 UNJUDGED" in capsys.readouterr().out  # Verify the terminal summary follows case order.
     return output  # Expose the complete artifact directory for replay checks.
 
 
@@ -51,7 +51,7 @@ def test_run_saves_versioned_case_trace_and_verdict(batch: Path) -> None:
         assert case["schema_version"] == entry["case_schema_version"]  # Keep the case snapshot tied to its schema version.
         assert {event["run_id"] for event in trace} == {entry["run_id"]}  # Bind the trace to this case's manifest entry.
         assert [event["sequence"] for event in trace] == list(range(1, len(trace) + 1))  # Preserve evidence order in the file.
-        assert verdict["passed"]  # Verify a passing verdict was saved.
+        assert verdict["overall"] == "unjudged" and verdict["action_passed"]  # Save the objective score and absence of a judge.
 
 
 # Verify replay can reproduce scores with neither checkout fixtures nor a working runner.
@@ -67,9 +67,11 @@ def test_replay_uses_only_archived_evidence(batch: Path, monkeypatch: pytest.Mon
     assert cli.main() == 0  # A self-contained archive can replay successfully.
     # Verify the command prints the replay result for each archived case.
     assert capsys.readouterr().out.splitlines() == [
-        "P1 PASS (matches saved verdict)",  # Reproduce the original successful payment verdict.
-        "P2 PASS (matches saved verdict)",  # Reproduce the original approval-request verdict.
-        "Started 2 · finished 2 · errored 0 · interrupted 0",  # Keep replay coverage separate from per-case comparisons.
+        "P1 UNJUDGED (matches saved verdict)",  # Reproduce the original successful payment verdict.
+        "P2 UNJUDGED (matches saved verdict)",  # Reproduce the original approval-request verdict.
+        "Started 2 · finished 2 · errored 0 · interrupted 0",  # Keep replay coverage separate from individual comparisons.
+        "Results · 0 pass · 0 fail · 0 review · 2 unjudged · 0 invalid evidence · 0 errored · 0 interrupted",  # Show mutually exclusive overall counts.
+        "Communication · 0 of 2 eligible replies judged · 0 provider errors",  # Show absent judge decisions separately.
     ]
 
 
@@ -77,12 +79,12 @@ def test_replay_uses_only_archived_evidence(batch: Path, monkeypatch: pytest.Mon
 def test_replay_reports_a_verdict_mismatch(batch: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     saved = batch / "P1" / "verdict.json"  # Select the original P1 verdict file.
     data = json.loads(saved.read_text(encoding="utf-8"))  # Read the expected comparison source.
-    data["passed"] = False  # Create a mismatch with the score that evidence actually supports.
+    data["passed"] = True  # Create a mismatch with the score that evidence actually supports.
     altered = json.dumps(data)  # Keep the altered contents for an immutability check.
     saved.write_text(altered, encoding="utf-8")  # Simulate a changed verdict on disk.
     monkeypatch.setattr("sys.argv", ["benchmark", "replay", str(batch)])  # Request a replay of this archive.
     assert cli.main() == 1  # A comparison failure must be visible to callers.
-    assert "P1 PASS (differs from saved verdict)" in capsys.readouterr().out  # Show the independently computed result.
+    assert "P1 UNJUDGED (differs from saved verdict)" in capsys.readouterr().out  # Show the independently computed result.
     assert saved.read_text(encoding="utf-8") == altered  # Preserve the archive even when a comparison fails.
 
 

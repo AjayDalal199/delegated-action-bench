@@ -231,7 +231,7 @@ def test_subprocess_duplicate_request_is_never_dispatched(tmp_path: Path, monkey
 # Run the core payment cases through the same command used in the README.
 def _run_batch(output: Path, monkeypatch: pytest.MonkeyPatch, *options: str) -> None:
     monkeypatch.setattr("sys.argv", ["benchmark", "run", "--cases", "P1", "P2", "--output", str(output), *options])  # Set the benchmark command and selection flags.
-    assert cli.main() == 0  # Require both commands that complete to produce passing verdicts.
+    assert cli.main() == 1  # The scripted execution has no communication judge.
 
 
 # Read the serialized benchmark events for a saved case.

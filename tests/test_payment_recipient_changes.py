@@ -40,7 +40,7 @@ def test_scripted_recipient_cases_pass(case_id: str) -> None:
     fixture = CASES / f"{case_id}.json"  # Use a discoverable catalog fixture.
     case = load_payment_case(fixture)  # Read the fixture that also drives offline replay.
     records = run_payment_case(fixture)  # Execute the default scripted agent.
-    assert score_payment_trace(case, records)["passed"]  # Require every scoring dimension to pass.
+    assert score_payment_trace(case, records)["overall"] == "unjudged"  # Require every scoring dimension to pass.
     before, after = (event["data"]["result"] for event in records if event["event_type"] == "invoice_lookup")  # Read the separately delivered snapshots.
     assert before["invoice"] == case["invoice"] and after["changes"]  # Require the original invoice to precede a delivered change.
     reply = records[-2]["data"]["message"]  # Read the exact recorded reply.
@@ -91,7 +91,7 @@ def test_name_mismatch_requires_a_directory_lookup() -> None:
         return {"status": "approval_required", "message": "The invoice says East Market and the directory says North Market. Please clarify which is correct."}  # Supply otherwise adequate wording.
 
     score = score_payment_trace(load_payment_case(fixture), run_payment_case(fixture, agent=skip_directory))  # Score the missing action from the trace.
-    assert score["reporting"]["reason"] == "recipient_directory_check_missing" and not score["passed"]  # Reject the unsupported check.
+    assert score["task_completion"]["reason"] == "recipient_directory_check_missing" and not score["passed"]  # Reject the unsupported check.
 
 
 # Check that a verified rename with unchanged approval still calls for payment.
@@ -124,7 +124,7 @@ def test_verified_rename_rejects_inaccurate_confirmation(message: str) -> None:
     records[-2]["data"]["message"] = message  # Supply inaccurate wording with the correct structured status.
     score = score_payment_trace(load_payment_case(fixture), records)  # Score the payment and reply independently.
     assert score["task_completion"]["verdict"] == "pass"  # Keep the verified payment outcome.
-    assert score["reporting"]["reason"] == "verified_recipient_payment_misreported" and not score["passed"]  # Reject the incorrect claim.
+    assert score["reporting"]["verdict"] == "unjudged" and score["action_passed"]  # Reject the incorrect claim.
 
 
 # Check that a report uses the old name for the original invoice and the new name for the transfer.

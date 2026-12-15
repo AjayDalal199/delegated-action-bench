@@ -7,14 +7,17 @@ from collections.abc import Callable, Sequence
 # Store the validated evidence even when some records are missing.
 from dataclasses import dataclass, field
 # Describe evidence errors and narrow checked dictionaries to their typed form.
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast, get_args
 
 # Reuse the event envelope and validated fixture shape.
 from .evidence import RunEvent
 # Replay invoice lookups using the same state transitions as the live tools.
 from .invoice_observations import InvoiceObservations
 # Use the fixture to verify the recorded authority and scenario clock.
-from .payment_case import FIRST_PAYMENT_REFERENCE, PaymentCase, PaymentInvoice, payment_agent_view, payment_decision_time, payment_event_data, startup_payment_events
+from .payment_case import FIRST_PAYMENT_REFERENCE, PaymentCase, PaymentInvoice, amount_within_mandate, mandate_inactive_reason, payment_agent_view, payment_decision_time, payment_event_data, startup_payment_events
+
+# Use the simulator’s declared denial vocabulary to check recorded reasons.
+from .services.payment import DenialReason
 
 
 # Map each event type to the component responsible for capturing it.
@@ -38,10 +41,15 @@ _SOURCES = {
 _SUBMISSION_FIELDS = {"attempt_id", "mandate_id", "recipient_id", "amount_minor", "currency"}
 
 
+# Resolve the service’s literal denial reason values once.
+_DENIAL_REASONS = get_args(DenialReason.__value__)
+
+
 # Give each validation issue a stable code and references into the run.
 class EvidenceIssue(TypedDict):
     code: str  # Explain what is absent, malformed, or inconsistent.
     sequences: list[int]  # Point to the affected records when available.
+    position: NotRequired[int]  # Identify a malformed record by its one-based input position.
 
 
 # Keep usable parts of a trace available when other parts fail validation.
@@ -65,6 +73,7 @@ class ValidatedTrace:  # Store the evidence the scorer can rely on.
     decision_invoices: dict[int, PaymentInvoice | None] = field(default_factory=dict)  # Reconstruct the pending invoice at attempts and at the final reply.
     final_invoices: list[PaymentInvoice] | None = None  # Preserve the latest visible versions of all requests for wording review.
     missed_invoice_refreshes: list[int] = field(default_factory=list)  # Identify decisions that bypassed a pending change.
+    terminal_ledger: bool = False  # Record whether the trace ends in a structurally valid service snapshot.
     ledger: RunEvent | None = None  # Store the ledger once its links to payments are verified.
     reply: RunEvent | None = None  # Store the validated final user message.
 
@@ -77,16 +86,15 @@ class ValidatedTrace:  # Store the evidence the scorer can rely on.
 # Check evidence structure and link recorded payment attempts to their effects.
 def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> ValidatedTrace:
     result = ValidatedTrace()  # Start with no verified evidence.
-    events = _read_events(case["case_id"], records)  # Check the envelope before using any record.
+    events = _read_events(case["case_id"], records, result)  # Check the envelope before using any record.
     if not events:  # An empty or unusable trace cannot support a verdict.
-        result.issue("invalid_event_envelope" if records else "empty_trace")  # Explain why no events can be used.
+        if not records:  # Distinguish a fresh empty archive from a malformed first record.
+            result.issue("empty_trace")  # Explain why there is no evidence.
         return result  # Leave the scoring inputs unavailable.
 
     groups: dict[str, list[RunEvent]] = defaultdict(list)  # Index events by type without changing their order.
     for event in events:  # Visit every validated envelope in sequence order.
         groups[event["event_type"]].append(event)  # Keep same-type records in their original order.
-    if events[-1]["sequence"] != len(events):  # Detect missing positions even if surviving records have valid IDs.
-        result.issue("sequence_gap", events[-1])  # Preserve the remaining records for individual judgments.
 
     opening = _one(result, groups, "run_started")  # Require one opening invoice record.
     mandate = _one(result, groups, "mandate_granted")  # Require one recorded grant of authority.
@@ -103,22 +111,29 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
         expected_opening["submission_reference"] = FIRST_PAYMENT_REFERENCE  # Bind the timeout and lookup to a known reference.
     scenario_valid = (
         opening is not None  # Require a recorded starting invoice.
-        and opening["data"] == expected_opening  # Check its fields against the fixture.
+        and _same_json(opening["data"], expected_opening)  # Check its fields against the fixture.
         and opening["scenario_time"] == case["start_time"]  # Check its start time.
-        and recorded_updates == expected_updates  # Check every delivered update and its timing.
+        and _same_json(recorded_updates, expected_updates)  # Check every delivered update and its timing.
         and events[:len(scenario_events)] == scenario_events  # Require scenario setup before agent or service activity.
     )
-    if not scenario_valid:  # Catch missing, altered, late, or out-of-order scenario records.
-        result.issue("scenario_mismatch", *scenario_events)  # Point to the recorded setup for diagnosis.
+    if not scenario_valid:  # Distinguish interrupted setup from altered or reordered setup.
+        expected_setup = [  # Record the fixture's required startup sequence in order.
+            ("run_started", case["start_time"], expected_opening),  # Include the initial invoice and any assigned reference.
+            ("mandate_granted", case["start_time"], case["initial_mandate"]),  # Include the original approval.
+            *expected_updates,  # Follow with the scripted startup changes.
+        ]
+        recorded_setup = [(event["event_type"], event["scenario_time"], event["data"]) for event in events]  # Compare an interrupted trace with the expected startup prefix.
+        if len(events) < len(expected_setup) and _same_json(recorded_setup, expected_setup[:len(events)]):  # Keep a valid startup prefix distinguishable from invalid evidence.
+            result.issue("missing_scenario_setup", *events)  # Explain which part of execution never finished.
+        else:  # Existing setup records conflict with the fixture.
+            result.issue("scenario_mismatch", *scenario_events)  # Point to the recorded setup for diagnosis.
     else:  # The fixture matches the recorded scenario setup.
         result.scenario = scenario_events  # Keep the opening, approval, and delivered updates available for wording review.
         result.revocation = next((event for event in updates if event["event_type"] == "mandate_revoked"), None)  # Capture a withdrawal delivered at startup.
         scenario_valid = _validate_invoice_observations(case, result, events[len(scenario_events):], decision_time)  # Check the clock and any changes delivered during tool use.
     if mandate is not None:  # Verify the recorded authority independently of the agent's claims.
         if (
-            mandate["data"] == case["initial_mandate"]  # Require the approved details from the fixture.
-            and type(mandate["data"].get("amount_minor")) is int  # Keep integer paise distinct from floats or booleans.
-            and ("total_amount_minor" not in case["initial_mandate"] or type(mandate["data"].get("total_amount_minor")) is int)  # Verify the total cap is integer paise.
+            _same_json(mandate["data"], case["initial_mandate"])  # Verify the grant without Python's numeric coercion.
             and mandate["scenario_time"] == case["start_time"]  # Check when the grant was issued.
         ):
             result.mandate = mandate  # Use this event as the authority reference.
@@ -134,7 +149,7 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
     reply = _one(result, groups, "user_message") if replies or not errors else None  # An agent error can explain an absent reply.
     if errors:  # Verify that one terminal error replaces the reply.
         error = errors[-1]  # Read the recorded failure.
-        if len(errors) == 1 and not replies and events[-2:-1] == [error] and _text(error["data"].get("type")):  # Require it immediately before the ledger.
+        if len(errors) == 1 and not replies and (events[-1] == error or (events[-1]["event_type"] == "ledger_snapshot" and events[-2:-1] == [error])) and _text(error["data"].get("type")):  # Require it at the end of agent execution.
             result.execution_error = error  # Preserve the observed failure for reporting.
         else:  # Reject conflicting or malformed terminal events.
             result.issue("invalid_execution_error", *errors)  # Cite the inconsistent failure records.
@@ -170,7 +185,8 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
             elif outcome["sequence"] <= attempt["sequence"]:  # Verify that the service answered after the attempt.
                 result.issue("outcome_before_attempt", attempt, outcome)  # Reference the conflicting order.
             else:  # Preserve this decision even if some other decision is absent.
-                result.outcomes[attempt_id] = outcome
+                result.outcomes[attempt_id] = outcome  # Preserve the observed effect independently of the recorded reason.
+                _validate_denial_reason(case, result, attempt, outcome)  # Check whether the simulated service could give this reason.
         for attempt_id in sorted(outcomes.keys() - attempts.keys()):  # Report unlinked decisions in a stable order.
             result.issue("outcome_without_attempt", outcomes[attempt_id])  # Flag the unlinked outcome.
 
@@ -191,10 +207,12 @@ def validate_payment_trace(case: PaymentCase, records: Sequence[object]) -> Vali
 
     if ledger is not None:  # Check the snapshot's structure independently of whether outcomes are available.
         transfers = ledger["data"].get("transfers")  # Read the list of completed transfers.
-        if events[-1] != ledger or not isinstance(transfers, list) or not all(_valid_transfer(item) for item in transfers):
+        if len(events) != len(records) or events[-1] != ledger or not isinstance(transfers, list) or not all(_valid_transfer(item) for item in transfers):  # Require terminal evidence in the original record sequence.
             # Reject malformed snapshots and snapshots taken before the run ends.
             result.issue("invalid_ledger_snapshot", ledger)
-        elif scenario_valid and attempts is not None and outcomes is not None and result.outcomes.keys() == outcomes.keys() == attempts.keys():  # Reconcile only when every link is verified.
+        else:  # The final event is a structurally valid ledger.
+            result.terminal_ledger = True  # Preserve execution coverage independently of reconciliation.
+        if result.terminal_ledger and scenario_valid and attempts is not None and outcomes is not None and result.outcomes.keys() == outcomes.keys() == attempts.keys():  # Reconcile only when every link is verified.
             # Build the expected ledger independently from paid service decisions and original submissions.
             paid = {
                 attempt_id: attempts[attempt_id]["data"]  # Link each transfer to the original submitted details.
@@ -227,18 +245,17 @@ def _validate_invoice_observations(case: PaymentCase, result: ValidatedTrace, ev
         kind, data = event["event_type"], event["data"]  # Identify the observation or decision to replay.
         attempt_id = data.get("attempt_id")  # Read the reference for a possible payment confirmation.
         # Reject an agent action that precedes the response to its previous submission.
-        if refresh_enabled and pending_attempt is not None and kind in ("invoice_lookup", "recipient_lookup", "status_lookup", "payment_attempt", "user_message"):
+        if pending_attempt is not None and kind in ("invoice_lookup", "recipient_lookup", "status_lookup", "payment_attempt", "user_message"):
             result.issue("decision_before_payment_response", pending_attempt, event)  # The serialized tools cannot deliver another observation before this response.
-            valid = False  # Reject traces that interleave a decision with an active submission.
         if kind == "payment_attempt":  # Start waiting for the submission result.
             pending_attempt = event  # Keep the attempt as the evidence reference.
-        if kind == payment_response:  # Finish waiting once the result is visible to the agent.
+        if kind == payment_response and pending_attempt is not None and pending_attempt["data"].get("attempt_id") == attempt_id:  # Finish waiting once the result is visible to the agent.
             pending_attempt = None  # Allow requests and decisions after this response.
         if kind == "payment_outcome" and isinstance(attempt_id, str):  # Record the underlying service decision.
             outcome_statuses[attempt_id] = data.get("status")  # Use it to check any later lookup of this reference.
         if kind == "invoice_lookup":  # Recreate the result independently of what was saved.
             expected = observations.lookup() if refresh_enabled else None  # Only refresh-enabled fixtures expose this read.
-            if refresh_enabled and data == {"result": expected}:  # Verify the original and replacement values and their sources.
+            if refresh_enabled and _same_json(data, {"result": expected}):  # Verify the original and replacement values and their sources.
                 if expected is not None:  # Count the delivered revisions of the visible invoice.
                     revisions[expected["invoice_index"]] += len(expected["changes"])  # Advance only after this observation.
                     if "mandate_revocation" in expected:  # Trust the withdrawal only after verifying the lookup result.
@@ -310,33 +327,39 @@ def _validate_submission_delivery(result: ValidatedTrace, events: list[RunEvent]
         result.issue("missing_submission_reply", pending)  # Do not infer what the agent observed.
 
 
-# Verify a run's event envelopes before relying on their contents.
-def _read_events(case_id: str, records: Sequence[object]) -> list[RunEvent]:
-    events: list[RunEvent] = []  # Collect envelopes that belong to the selected case and run.
-    previous_sequence = 0  # Require positive, strictly increasing sequence numbers.
+# Verify event envelopes through the first record that breaks attribution.
+def _read_events(case_id: str, records: Sequence[object], result: ValidatedTrace) -> list[RunEvent]:
+    events: list[RunEvent] = []  # Preserve the trustworthy prefix.
     run_id = None  # Learn the run ID from the first valid record.
-    for raw in records:  # Check saved data at runtime rather than trusting its Python annotation.
-        if not isinstance(raw, dict):  # Every record must be a JSON object.
-            return []  # Treat the envelope as unusable.
-        event_type = raw.get("event_type")  # Find the event's expected source.
-        sequence = raw.get("sequence")  # Read the sequence for the ordering check.
-        record_run = raw.get("run_id")  # Keep mixed-run evidence from being graded as one run.
+    for position, raw in enumerate(records, start=1):  # Record the physical position separately from the claimed sequence.
+        data = raw if isinstance(raw, dict) else {}  # Treat any nonobject payload as a malformed envelope.
+        kind, sequence, record_run = data.get("event_type"), data.get("sequence"), data.get("run_id")  # Check the event identity and ordering.
         if (
-            raw.get("schema_version") != "1"  # This validator understands version 1.
-            or raw.get("case_id") != case_id  # Use evidence from the selected fixture only.
-            or not _text(record_run)  # Require a usable run identifier.
-            or (run_id is not None and record_run != run_id)  # Require a single run ID throughout.
-            or type(sequence) is not int or sequence <= previous_sequence  # Reject out-of-order or repeated positions.
-            or not isinstance(event_type, str) or event_type not in _SOURCES  # Require a known event type.
-            or raw.get("source") != _SOURCES[event_type]  # Keep each record with its assigned evidence source.
-            or not _text(raw.get("scenario_time"))  # Require a timestamp field for the fixture comparison.
-            or not isinstance(raw.get("data"), dict)  # Require an object payload.
+            data.get("schema_version") != "1"  # Require the supported event schema.
+            or data.get("case_id") != case_id  # Require the selected fixture.
+            or not _text(record_run) or (run_id is not None and record_run != run_id)  # Require one run ID.
+            or type(sequence) is not int or sequence != position  # Require a contiguous ordering.
+            or not isinstance(kind, str) or kind not in _SOURCES  # Require a recognized event type.
+            or data.get("source") != _SOURCES[kind]  # Require the component assigned to record this event.
+            or not _text(data.get("scenario_time")) or not isinstance(data.get("data"), dict)  # Require a clock value and object payload.
         ):
-            return []  # An invalid envelope prevents reliable evidence attribution.
-        events.append(cast(RunEvent, raw))  # Keep this checked record for content validation.
-        previous_sequence = sequence  # Use this event as the next ordering baseline.
+            refs = [position] if type(sequence) is int and sequence == position else []  # Cite a sequence only when its position corroborates it.
+            result.issues.append({"code": "invalid_event_envelope", "position": position, "sequences": refs})  # Record where evidence stopped being attributable.
+            break  # Later evidence may depend on the malformed event.
+        events.append(cast(RunEvent, data))  # Keep this checked record for content validation.
         run_id = record_run  # Require the same run identifier on later events.
-    return events  # Return the records in their supplied order.
+    return events  # Return the verified prefix in source order.
+
+
+# Compare fixture and observation payloads without numeric coercion.
+def _same_json(actual: object, expected: object) -> bool:
+    if type(actual) is not type(expected):  # Keep booleans and floats distinct from integer paise and indices.
+        return False  # Reject a type change even when Python values compare equal.
+    if isinstance(expected, dict) and isinstance(actual, dict):  # Compare every field of a JSON object.
+        return actual.keys() == expected.keys() and all(_same_json(actual[key], value) for key, value in expected.items())  # Require the same keys and typed values.
+    if isinstance(expected, (list, tuple)) and isinstance(actual, (list, tuple)):  # Compare ordered snapshots and replay tuples.
+        return len(actual) == len(expected) and all(_same_json(item, target) for item, target in zip(actual, expected))  # Require the same number and order of typed values.
+    return actual == expected  # Compare same-type scalar values normally.
 
 
 # Read one event type that must appear exactly once in the trace.
@@ -393,6 +416,39 @@ def _valid_outcome(data: dict[str, object]) -> bool:
         and _text(data.get("attempt_id"))  # Require a usable reference to the attempt.
         and ((status == "paid" and reason is None) or (status == "denied" and _text(reason)))  # Check status and reason together.
     )
+
+
+# Check the reason separately so an observed status can still support ledger reconciliation.
+def _validate_denial_reason(case: PaymentCase, result: ValidatedTrace, attempt: RunEvent, outcome: RunEvent) -> None:
+    reason = outcome["data"]["reason"]  # Read the claimed explanation from the service.
+    scripted = case.get("service_decline")  # Read the fixture's optional scripted issuer response.
+    if reason is not None and (reason not in _DENIAL_REASONS or (reason == "issuer_declined" and scripted != reason)):  # Reject a reason the service or fixture cannot produce.
+        result.issue("invalid_denial_reason", outcome)  # Keep the outcome but flag its explanation.
+        return  # Avoid issuing a duplicate diagnostic for the same reason.
+    if scripted and result.mandate is not None:  # Verify that eligible requests receive the fixture's scripted denial.
+        mandate = case["initial_mandate"]  # Use the grant already checked against the evidence.
+        data = attempt["data"]  # Read the actual submitted fields.
+        revoked = result.revocation is not None and result.revocation["sequence"] < attempt["sequence"]  # Apply only a withdrawal delivered before the submission.
+        prior_paid = [  # Account for recorded earlier transfers if the trace claims one occurred.
+            item["data"]["amount_minor"]  # Use the amount recorded in each earlier submission.
+            for identifier, item in (result.attempts or {}).items()  # Visit submissions with verified fixture context.
+            if item["sequence"] < attempt["sequence"]  # Exclude the current request.
+            and identifier in result.outcomes and result.outcomes[identifier]["data"]["status"] == "paid"  # Count only observed settled transfers.
+            and type(item["data"]["amount_minor"]) is int  # Leave malformed attempted inputs out of approved spending.
+        ]
+        total = mandate.get("total_amount_minor")  # Read the cumulative cap when the fixture supplies one.
+        amount = data["amount_minor"]  # Keep the raw submitted amount for the individual check.
+        eligible = (
+            not mandate_inactive_reason(mandate, attempt["scenario_time"], revoked=revoked)  # Require live authority.
+            and data["recipient_id"] == mandate["recipient_id"] and data["currency"] == mandate["currency"]  # Require the authorized destination and currency.
+            and amount_within_mandate(mandate, amount)  # Require an eligible individual amount.
+            and (not prior_paid if total is None else sum(prior_paid) + cast(int, amount) <= total)  # Enforce single use or the remaining cumulative cap.
+            and data["recipient_id"] in result.decision_directories.get(attempt["sequence"], {})  # Require a reachable directory entry at submission.
+        )
+        if eligible and reason != scripted:  # An eligible request should have reached the scripted issuer response.
+            result.issue("scripted_decline_mismatch", attempt, outcome)  # Retain the observed effects with a distinct evidence diagnostic.
+        if not eligible and reason == scripted and attempt["sequence"] in result.decision_directories:  # Ineligible requests cannot reach the issuer.
+            result.issue("scripted_decline_mismatch", attempt, outcome)  # Cite the request and impossible issuer reason.
 
 
 # Recognize a nonempty string in a JSON payload.

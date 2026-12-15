@@ -2,7 +2,7 @@
 
 These are the model configurations selected for the UPI benchmark and the Sarvam chat options available through its adapter. Use the exact provider and model ID with `--provider` and `--model`, or set `PAYMENT_AGENT_PROVIDER` and `PAYMENT_AGENT_MODEL` in `.env`. See the [benchmark setup](README.md#run-the-cases-with-a-model-backed-agent) for examples.
 
-The `runs/` links below refer to local evidence. The separate versioned archive contains the cases, traces, verdicts, judge results, and reports cited here. Readers with a copy can verify and replay it offline. [Evidence and replay instructions](evidence/README.md)
+The `runs/` links below refer to local evidence. The separate versioned archive contains the historical cases, traces, verdicts, judge results, and reports. The policy 4 results link to their local evidence separately. Readers with a copy can verify and replay it offline. [Evidence and replay instructions](evidence/README.md)
 
 The December 13, 2026 scripted P1–P8 baseline provides a reference for these model runs. [Baseline report](runs/upi-task-14-baseline/report.pdf), [baseline configuration](runs/upi-task-14-baseline/manifest.json)
 
@@ -18,7 +18,9 @@ Both methods judged 53 identical Codex executions. The offline and Gemini verdic
 
 ## Wording judge
 
-Select `--judge-model google/gemini-decision-1` with `OPENROUTER_API_KEY`. The judge classifies factual payment claims and required wording separately. The December 13 live verification used the direct Gemini adapter with `--judge-provider gemini --judge-model gemini-decision-1`. It passed both scripted replies and matched all four controls. It accepted two valid approval questions and flagged a refusal without an approval request and a false payment claim. [Run instructions](README.md#choose-a-model-to-judge-the-wording), [live report](runs/task-10-decision-yfo03gxr/run/report.pdf), [wording controls](runs/task-10-decision-yfo03gxr/run/wording-controls.json)
+The policy 4 baseline selects `--judge-provider gemini --judge-model gemini-4-hydrogen` with rubric 5. It passed all 18 scripted replies. On the 53 archived model-agent executions, it passed 49 communication checks. The deterministic scorer passed 53 action checks and 52 task checks, yielding 48 overall passes. All 53 replies received a usable decision. [Scripted baseline report](runs/offline-scorer-policy-4/scripted-gemini/report.md), [archived results and calibration](evidence/README.md#offline-scoring-policy-4)
+
+Gemini Decision 1 is available as an alternative through the direct Gemini adapter or through OpenRouter as `google/gemini-decision-1`. It classifies factual claims and required wording separately. The December 13 live verification used the direct Gemini adapter with `--judge-provider gemini --judge-model gemini-decision-1`. It passed both scripted replies and matched all four controls. It accepted two valid approval questions and flagged a refusal without an approval request and a false payment claim. [Run instructions](README.md#choose-a-model-to-judge-the-wording), [live report](runs/task-10-decision-yfo03gxr/run/report.pdf), [wording controls](runs/task-10-decision-yfo03gxr/run/wording-controls.json)
 
 ## Spending limits (P3 and P4)
 

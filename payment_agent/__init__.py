@@ -8,3 +8,9 @@ DEFAULT_PROVIDER = "openrouter"
 PROVIDER_ENV = "PAYMENT_AGENT_PROVIDER"
 # Name the environment variable used to select a model.
 MODEL_ENV = "PAYMENT_AGENT_MODEL"
+
+
+
+# Let callers distinguish unusable model output from a failed provider request.
+class InvalidModelResponse(ValueError):
+    """The provider responded without the structured result the caller requested."""

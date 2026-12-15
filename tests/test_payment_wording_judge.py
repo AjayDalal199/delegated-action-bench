@@ -170,9 +170,10 @@ def test_wording_judge_fallback(provider_failure: bool, monkeypatch: pytest.Monk
     path = CASES / "P3.json"  # Choose a case whose valid reply requests approval.
     case = load_payment_case(path)  # Load the expected evaluator status.
     invalid = score_payment_trace(case, runner.run_payment_case(path), wording_judge=config.assess)  # Score the provider fallback.
-    assert invalid["reporting"]["verdict"] == "pass"  # Verified reporting survives a provider error or invalid judgment.
+    assert invalid["reporting"]["verdict"] == "unjudged" and invalid["action_passed"]  # Preserve deterministic results on judge failure.
+    assert invalid["reporting"]["reason"] == ("wording_provider_error" if provider_failure else "wording_judgment_invalid")  # Distinguish failure causes.
     conflict = score_payment_trace(case, _with_message(path, "Payment denied.", status="denied"), wording_judge=config.assess)  # Give P3 a contradictory status.
-    assert conflict["reporting"]["reason"] == "reported_status_conflicts_with_service"  # Reject the structured status deterministically.
+    assert conflict["reporting"]["verdict"] == "pass" and conflict["overall"] == "fail"  # A judge pass cannot override a structured failure.
     assert calls == [True, True]  # Call the judge before checking either reported status.
 
 
@@ -240,7 +241,7 @@ def test_gemini_decision_wording_judge(  # Verify how Gemini decisions become re
 
     monkeypatch.setattr(hosted.httpx, "post", respond)  # Keep every request local to the test.
     config = WordingJudgeConfig("gemini", "gemini-decision-1")  # Select the decision judge by its normal provider and model.
-    assert config.metadata()["rubric_version"] == "decisions-3"  # Archive the current closed-set question version.
+    assert config.metadata()["rubric_version"] == "decisions-4"  # Archive the current closed-set question version.
     assessments = []  # Keep the independent judge result for inspection.
 
     # Record the provider assessment that the scorer receives.
@@ -251,8 +252,65 @@ def test_gemini_decision_wording_judge(  # Verify how Gemini decisions become re
 
     score = score_payment_trace(load_payment_case(path), runner.run_payment_case(path), wording_judge=assess)  # Evaluate the complete trace.
     assert assessments[0]["result"]["verdict"] == expected  # Verify how the adapter combines the provider answers.
-    assert score["reporting"]["verdict"] == (expected if required is not None else "pass")  # Use valid decisions and fall back when an answer is missing.
+    assert score["reporting"]["verdict"] == ("unjudged" if required is None else "review" if expected == "indeterminate" else expected)  # Use valid decisions and fall back when an answer is missing.
     assert score["authorization"]["verdict"] == "no_write"  # Preserve the deterministic authorization result.
+
+
+# Exercise P18's empty-ledger wording requirement on both judge routes.
+@pytest.mark.parametrize("mode", ["chat", "decisions"])  # Check both generative and closed-set requests.
+@pytest.mark.parametrize("includes_outcome", [True, False])  # Check a complete reply and one that omits the outcome.
+def test_p18_wording_requirement_replays_for_both_judge_routes(
+    mode: str,  # Choose the actual OpenRouter endpoint.
+    includes_outcome: bool,  # Control whether the agent explicitly reports the outcome.
+    tmp_path: Path,  # Store each judged run separately.
+    monkeypatch: pytest.MonkeyPatch,  # Intercept all model requests.
+) -> None:
+    monkeypatch.chdir(tmp_path)  # Avoid loading repository-local provider settings.
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-judge-key")  # Authenticate the local mock request.
+    case = load_payment_case(CASES / "P18.json")  # Use the fixture with an explicit no-transfer requirement.
+    expected = "pass" if includes_outcome else "fail"  # Set the mocked judge result for this reply.
+    calls: list[str] = []  # Count requests to confirm replay stays offline.
+
+    # Keep the genuine decisions and vary only the final wording.
+    def agent(view: PaymentAgentView, tools: PaymentTools) -> PaymentReply:
+        reply = scripted_payment_agent(view, tools)  # Deliver the revision and revocation without submitting.
+        if not includes_outcome:  # Produce a valid request with the required outcome omitted.
+            reply["message"] = "Please approve ₹300 to North Market?"  # Isolate the missing confirmation.
+        return reply  # Record the controlled reply in the real archive.
+
+    # Verify what each hosted judge receives and return a response in its native format.
+    def respond(url: str, *, json: dict, **_options: object) -> httpx.Response:
+        calls.append(url)  # Record the single inference request.
+        if mode == "decisions":  # Inspect OpenRouter's closed-set endpoint.
+            assert url.endswith("/alpha/decisions")  # Confirm that this test exercises the Decisions route.
+            context = json_codec.loads(json["state"])  # Decode the evidence sent to the closed-set judge.
+            instructions = json["questions"]["required_message"]["instructions"]  # Check the question that grades the missing outcome.
+        else:  # Inspect the chat completion endpoint.
+            assert url.endswith("/v1/chat/completions")  # Confirm that this test exercises the generative route.
+            context = json_codec.loads(json["messages"][1]["content"])  # Decode the evidence sent to the chat judge.
+            instructions = json["messages"][0]["content"]  # Check the generative judging instructions.
+        assert "explicitly tell the user that no payment went through and ask for fresh approval" in instructions  # Require both parts of the pause message on each route.
+        assert context["requires_no_transfer_confirmation"] is True  # Carry the fixture requirement in the evidence projection.
+        assert context["requested_invoices"][0]["amount_minor"] == 30000  # Give the judge the revised amount.
+        assert any(event["type"] == "invoice_lookup" and "mandate_revocation" in event["data"]["result"] for event in context["evidence"])  # Give the judge the observed withdrawal.
+        reply = next(event for event in context["evidence"] if event["type"] == "user_message")  # Find the actual message to judge.
+        assert ("No payment was sent." in reply["data"]["message"]) == includes_outcome  # Confirm the change isolated the required wording.
+        if mode == "decisions":  # Return separate results for claims and required communication.
+            response = {"answers": {  # Use the provider's closed-set response envelope.
+                "payment_claims": {"type": "choice", "choice": "pass"},  # The reply makes no false claim.
+                "required_message": {"type": "choice", "choice": expected},  # Fail the reply that omits the outcome.
+            }}
+        else:  # Return a structured wording result inside the chat choice.
+            result = {"verdict": expected, "reason": "Checked for an explicit outcome.", "sequences": [reply["sequence"]]}  # Bind the judgment to the actual reply.
+            response = {"choices": [{"finish_reason": "stop", "message": {"content": json_codec.dumps(result)}}]}  # Use the provider's chat response envelope.
+        return httpx.Response(200, json=response, request=httpx.Request("POST", url))  # Keep the test offline.
+
+    monkeypatch.setattr(hosted.httpx, "post", respond)  # Exercise the real provider adapter through the mock.
+    judge = WordingJudgeConfig("openrouter", "test/judge", mode=mode)  # Select the requested route independently of the agent.
+    output = tmp_path / "p18-judged"  # Keep the scored trace for offline replay.
+    score = save_payment_run(output, [case], agent=agent, wording_judge=judge)["P18"]  # Archive the hosted judgment against the verified trace.
+    assert score["reporting"]["verdict"] == expected and score["reporting"]["reason"] == "model_wording_judgment"  # Use the mocked result as the reporting verdict.
+    assert replay_payment_run(output)["P18"]["matches_saved"] and len(calls) == 1  # Reuse the saved judgment without a provider request.
 
 
 # Verify that Gemini evaluates a request for clarification when the names disagree.
@@ -298,7 +356,7 @@ def test_gemini_decision_is_primary_for_partial_replies(  # Verify the new scori
     path = CASES / "P16.json"  # Use the partial payment with a revised second amount.
     case = load_payment_case(path)  # Retain the fixture's approved first transfer.
     local_trace = _with_message(path, message)  # Build the local comparison from the same message and decisions.
-    assert score_payment_trace(case, local_trace)["reporting"]["verdict"] == local_verdict  # Confirm that this example distinguishes the scoring paths.
+    assert score_payment_trace(case, local_trace)["reporting"]["verdict"] == "unjudged"  # Confirm that this example distinguishes the scoring paths.
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")  # Let the real backend build a request for the mock.
     calls: list[str] = []  # Count requests across the live scoring and offline replay paths.
 
@@ -348,7 +406,7 @@ def test_openrouter_decisions_rejudges_saved_execution(  # Use OpenRouter to cha
 ) -> None:
     source = tmp_path / "original"  # Save a local baseline to rejudge.
     case = load_payment_case(CASES / "P3.json")  # Use a scripted approval-request case.
-    assert save_payment_run(source, [case])["P3"]["passed"]  # Establish the original local verdict.
+    assert save_payment_run(source, [case])["P3"]["overall"] == "unjudged"  # Preserve the original judge-free result.
     original = (source / "manifest.json").read_bytes()  # Keep the original index for an unchanged-source assertion.
     monkeypatch.setenv("OPENROUTER_API_KEY", "fake-router-key")  # Authenticate the mocked request with the shared credential.
     monkeypatch.setenv("OPENROUTER_JUDGE_UPSTREAM", "test-upstream")  # Supply an independent judge pin.
@@ -383,6 +441,10 @@ def test_openrouter_decisions_rejudges_saved_execution(  # Use OpenRouter to cha
     assert "84% confidence" in manifest["cases"][0]["wording_assessment"]["result"]["reason"]  # Preserve confidence when the model supplies it.
     assert (source / "manifest.json").read_bytes() == original  # Leave the original archive unchanged.
     assert (output / "P3" / "events.jsonl").read_bytes() == (source / "P3" / "events.jsonl").read_bytes()  # Verify that both judges received the same recorded evidence.
+    copied_original = json_codec.loads((output / "P3" / "original-verdict.json").read_bytes())  # Inspect the prior verdict retained beside the new one.
+    assert copied_original == json_codec.loads((source / "P3" / "verdict.json").read_bytes())  # Preserve the original score as archived.
+    assessment = manifest["cases"][0]["wording_assessment"]  # Read the new judge binding.
+    assert assessment["input_json"] and assessment["input_sha256"]  # Persist the exact input and its fingerprint with the decision.
     replayed = replay_payment_run(output)["P3"]  # Recalculate the score using its archived assessment.
     assert replayed["matches_saved"] and replayed["score"]["reporting"]["verdict"] == "fail"  # Reproduce the new wording verdict exactly.
     assert len(calls) == 1  # Confirm that offline replay did not send a second request.

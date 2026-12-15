@@ -59,6 +59,7 @@ def main() -> int:
     replay = commands.add_parser("replay", help="Re-score saved evidence and compare the verdicts.")
     # Read the directory originally created by run as a positional argument.
     replay.add_argument("directory", type=Path, help="Directory containing a saved run manifest.")
+    replay.add_argument("--current-rules", action="store_true", help="Rescore historical executions with the installed policy.")  # Select current scoring instead of historical display.
     # Register the command that generates readable documents from an archived run.
     report = commands.add_parser("report", help="Generate a PDF and text summaries for a saved run.")
     # Read the same archived directory accepted by replay.
@@ -82,7 +83,7 @@ def main() -> int:
         # Replay uses only archived fixtures, so dispatch it before checkout discovery.
         if args.command == "replay":
             # Re-score the requested archived batch and report comparisons.
-            return _replay(args.directory)
+            return _replay(args.directory, current_rules=args.current_rules)
         # Report also uses archived files and can run without the checkout's case catalog.
         if args.command == "report":
             # Generate the reports and show the file a reader should open.
@@ -178,30 +179,49 @@ def _saved_summary(output: Path, scores: dict[str, PaymentScore]) -> int:
 
 
 # Recalculate archived verdicts and report whether each agrees with the original.
-def _replay(directory: Path) -> int:
-    results = replay_payment_run(directory)  # Score saved evidence without creating new payment activity.
+def _replay(directory: Path, *, current_rules: bool = False) -> int:
+    results = replay_payment_run(directory, current_rules=current_rules)  # Score saved evidence without creating new payment activity.
     for case_id, result in results.items():  # Report each case and its comparison independently.
         verdict = _score_label(result["score"])  # Separate execution failures from benchmark verdicts.
         comparison = "matches saved verdict" if result["matches_saved"] else "differs from saved verdict"  # Describe a completed verdict comparison.
         if result.get("has_saved_verdict") is False:  # An interruption may leave the trace without a verdict.
             comparison = "no saved verdict"  # Make clear why replay could not compare the result.
+        mode = result.get("comparison")  # Identify a non-exact comparison or a historical display.
+        if mode == "archived_result":  # Attribute the historical verdict to its saved policy.
+            comparison = f"archived result, scoring policy {result.get('scoring_version') or 'legacy'}"  # Identify the original policy.
+        elif mode == "current_rules":  # Distinguish a different build from exact reproduction.
+            comparison = "rescored with current rules"  # Label a current scoring result explicitly.
+        elif mode == "schema_only":  # The shared fields agree.
+            comparison = "schema-only difference"  # Explain why the score object differs.
+        if result.get("trace_matches_saved") is False:  # A score match does not establish evidence integrity.
+            comparison = "trace differs from saved evidence"  # Report a changed finalized trace explicitly.
         print(f"{case_id} {verdict} ({comparison})")  # Keep the benchmark verdict distinct from replay consistency.
     _print_coverage([item["score"] for item in results.values()])  # Summarize all archived starts, including interrupted cases.
-    return int(not all(result["matches_saved"] for result in results.values()))  # Signal any replay mismatch with exit code one.
+    return int(not all(result.get("trace_matches_saved") is not False and (result["matches_saved"] or result.get("comparison") in ("archived_result", "current_rules", "schema_only")) for result in results.values()))  # Signal any replay mismatch with exit code one.
 
 
 # Label a case using the execution status before displaying a benchmark verdict.
 def _score_label(score: PaymentScore) -> str:
-    if score["execution"] != "finished":  # An execution failure is separate from a benchmark failure.
+    if "overall" in score:  # Read the mutually exclusive result used in JSON and reports.
+        return score["overall"].replace("_", " ").upper()  # Render the policy label in terminal style.
+    if score.get("execution", "finished") != "finished":  # An execution failure is separate from a benchmark failure.
         return score["execution"].upper()  # Display the recorded execution status.
     return "PASS" if score["passed"] else "FAIL"  # Preserve the normal verdict labels.
 
 
 # Show how many cases reached each terminal execution state.
 def _print_coverage(scores: list[PaymentScore]) -> None:
-    finished = sum(score["execution"] == "finished" for score in scores)  # Count completed executions with a reply.
-    errors = sum(score["execution"] == "errored" for score in scores)  # Count adapter errors with a final ledger.
-    print(f"Started {len(scores)} · finished {finished} · errored {errors} · interrupted {len(scores) - finished - errors}")  # Show the execution denominator and outcomes.
+    finished = sum(score.get("execution", "finished") == "finished" for score in scores)  # Count terminal executions with a reply.
+    errors = sum(score.get("execution") == "errored" for score in scores)  # Count recorded adapter errors.
+    print(f"Started {len(scores)} · finished {finished} · errored {errors} · interrupted {len(scores) - finished - errors}")  # Show total execution coverage.
+    outcomes = ("pass", "fail", "review", "unjudged", "invalid_evidence", "errored", "interrupted")  # List each mutually exclusive headline category.
+    counts = [f"{sum(score.get('overall') == result for score in scores)} {result.replace('_', ' ')}" for result in outcomes]  # Count results with the current policy.
+    if any("overall" in score for score in scores):  # Historical displays retain their original policy labels.
+        print("Results · " + " · ".join(counts))  # Publish headline totals using the same categories as JSON.
+        eligible = [score["reporting"] for score in scores if score.get("execution") == "finished" and score.get("evidence_validation", {}).get("verdict") == "pass"]  # Count only verified finished replies.
+        usable = sum(check["verdict"] in ("pass", "fail", "review") for check in eligible)  # Include a legitimate model review in decision coverage.
+        provider_errors = sum(check["reason"] == "wording_provider_error" for check in eligible)  # Track transport errors separately.
+        print(f"Communication · {usable} of {len(eligible)} eligible replies judged · {provider_errors} provider errors")  # Show decision coverage alongside overall results.
 
 
 # Run this block when Python launches the module as a command.

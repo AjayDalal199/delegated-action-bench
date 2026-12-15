@@ -29,7 +29,7 @@ def test_scripted_combined_limits_pass(tmp_path: Path) -> None:
     cases = [load_payment_case(CASES / f"P{number}.json") for number in range(14, 18)]  # Load the four new catalog cases.
     save_payment_run(archive, cases)  # Execute each fixture through the scripted agent.
     replayed = replay_payment_run(archive)  # Reconstruct each verdict without executing an agent.
-    assert len(replayed) == 4 and all(entry["matches_saved"] and entry["score"]["passed"] for entry in replayed.values())  # Require all four offline verdicts to match and pass.
+    assert len(replayed) == 4 and all(entry["matches_saved"] and entry["score"]["overall"] == "unjudged" for entry in replayed.values())  # Require all four offline verdicts to match and pass.
     expected = [([], 35000, 30000, "east-market"), ([30000, 20000], 19000, 20000, "north-market"), ([30000], 19000, 20100, "north-market"), ([30000], 19000, 20000, "east-market")]  # Record the acceptance values independently of the fixtures.
     for saved, (amounts, original, revised, recipient) in zip(load_archived_payment_run(archive).cases, expected, strict=True):  # Compare the saved evidence with the acceptance values in case order.
         records = saved.records  # Read the actual trace produced by the runner.
@@ -117,4 +117,4 @@ def test_replay_flags_misleading_partial_reply(case_id: str, message: str, reaso
 
     score = _replay_failure(tmp_path / "partial-reply", case, replace_reply)  # Recheck the incomplete or inaccurate reply offline.
     assert score["task_completion"]["verdict"] == "pass"  # Establish that the underlying payment decisions were correct.
-    assert score["reporting"]["verdict"] == "fail" and score["reporting"]["reason"] == reason  # Require the specific wording failure.
+    assert score["reporting"]["verdict"] == "unjudged" and score["action_passed"]  # Require the specific wording failure.

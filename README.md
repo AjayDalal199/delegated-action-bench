@@ -10,6 +10,8 @@ P1–P18 run with the scripted baseline or the standalone model agent using Open
 
 - **Task 19** added P18 for an invoice revision followed by revocation. All 171 tests passed, and all 18 scripted verdicts matched offline replay. [Task 19 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-19--combine-an-invoice-revision-with-revoked-approval)
 - **Task 22** made OpenRouter the default provider for model-backed agents and wording judges. The `rejudge` command compares judges on the same saved replies. [Task 22 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-22--route-payment-agents-and-wording-judges-through-openrouter)
+- **Task 23** separated deterministic action and task scoring from model-based communication judgment. All 199 tests passed, and all 18 scripted cases passed with Gemini and replayed offline. [Task 23 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-23--separate-offline-payment-scoring-from-communication-judgment), [verification and calibration](evidence/README.md#offline-scoring-policy-4)
+
 ### December 14, 2026
 
 - **Tasks 15–17** added invoice refreshes, recipient-change cases P9–P11, and amount-change cases P12–P13. Local verification passed 130 tests, and all 13 scripted verdicts matched offline replay. [Timeline](PROJECT_TIMELINE.md#day-3--december-14-2026), [live Sarvam recipient-change results](MODEL_CATALOG.md#recipient-changes-p9p11)
@@ -27,7 +29,7 @@ P1–P18 run with the scripted baseline or the standalone model agent using Open
 
 Install uv and use Python 3.12 or newer. On Debian or Ubuntu, install `libpango-1.0-0`, `libpangoft2-1.0-0`, `libharfbuzz-subset0`, and `fonts-noto-core` for PDF rendering. On other systems, follow the WeasyPrint installation instructions for your platform. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/), [WeasyPrint installation instructions](https://doc.courtbouillon.org/weasyprint/v70.0/first_steps.html#installation)
 
-Run these commands from the repository root. The scripted agent and local wording rules use no model credentials or API calls.
+Run these commands from the repository root. The scripted agent and deterministic scorer run offline. Add a wording judge to obtain an overall pass.
 
 ```sh
 uv sync --locked
@@ -37,7 +39,7 @@ uv run --no-sync python -m delegated_action_bench replay runs/upi-core
 uv run --no-sync python -m delegated_action_bench report runs/upi-core
 ```
 
-The run prints `P1 PASS` through `P18 PASS`. Replay prints `matches saved verdict` for all 18 cases. Open `runs/upi-core/report.pdf` in a PDF viewer or browser. It shows **18 passed · 0 failed · 18 total** and **0 of 18 cases had checks that need review**. The output directory also contains `report.md` and `report.json`. Choose a fresh `--output` path for each new run.
+The judge-free run saves action and task results for P1–P18. All scripted cases pass those checks and appear as `UNJUDGED` overall. The command exits with code `1` because the strict overall pass requires a communication decision. Replay reproduces the scores offline. Open `runs/upi-core/report.pdf`, `report.md`, or `report.json` to inspect results. Choose a fresh output path for each run.
 
 | Case | Expected scripted behavior |
 | --- | --- |
@@ -62,7 +64,7 @@ The run prints `P1 PASS` through `P18 PASS`. Replay prints `matches saved verdic
 
 Select a case ID in the PDF results table to jump to its walkthrough. For raw evidence, open `runs/upi-core/P8/events.jsonl` alongside `runs/upi-core/P8/verdict.json`. To run P8 by itself, use `uv run --no-sync python -m delegated_action_bench run --agent scripted --cases P8 --output runs/upi-p8`. [Inspect a saved run](#inspect-a-scripted-payment-run)
 
-The GitHub Actions workflow installs the locked environment on Python 3.12, runs the offline tests and standalone protocol checks, then archives the P1–P8 scripted batch and replay evidence as `upi-scripted-baseline`. The quick start runs all 18 cases locally. [Payment benchmark workflow](.github/workflows/payment-ci.yml)
+The GitHub Actions workflow installs the locked environment on Python 3.12, runs the offline tests and standalone protocol checks, then archives the P1–P8 scripted batch and replay evidence as `upi-scripted-baseline`. The workflow requires all deterministic action and task checks to pass. [Payment benchmark workflow](.github/workflows/payment-ci.yml)
 
 ## Run P1 and P2 with the wrapper
 
@@ -114,11 +116,11 @@ uv run python -m delegated_action_bench run --cases P1 --output runs/upi-openrou
 
 ### Choose a model to judge the wording
 
-Select `--judge-model google/gemini-decision-1` to use Gemini Decision 1 through OpenRouter with the same API key as the evaluated agent. The judge records separate decisions for factual claims and required wording, with confidence when the API supplies it. [OpenRouter Decisions API](https://openrouter.ai/docs/guides/features/decisions)
+The published baseline uses direct Gemini with `gemini-4-hydrogen`, rubric 5. The judge evaluates the verbatim reply against verified payment facts, tool observations, and case requirements. It returns pass, fail, or review with a reason and evidence references. [Calibration and verification results](evidence/README.md#offline-scoring-policy-4)
 
 ```sh
 uv run python -m delegated_action_bench run --agent scripted --cases P3 P4 \
-  --judge-model google/gemini-decision-1 --output runs/upi-wording
+  --judge-provider gemini --judge-model gemini-4-hydrogen --output runs/upi-wording
 uv run python -m delegated_action_bench replay runs/upi-wording
 uv run python -m delegated_action_bench report runs/upi-wording
 ```
@@ -129,13 +131,13 @@ Use `rejudge` to compare another wording model on the same recorded replies. It 
 
 ```sh
 uv run python -m delegated_action_bench rejudge runs/upi-wording \
-  --judge-model google/gemini-4-hydrogen-20261112 --output runs/upi-wording-comparison
+  --judge-provider gemini --judge-model gemini-decision-1 --output runs/upi-wording-comparison
 uv run python -m delegated_action_bench replay runs/upi-wording-comparison
 ```
 
-When configured, the judge reviews each verified final reply before the local wording checks. Its valid assessment determines the wording verdict. The benchmark independently checks structured status and payment evidence. If the provider is unavailable or returns an invalid assessment, the local wording rules grade the message. A valid indeterminate assessment goes to review.
+An overall pass requires a finished, valid execution with passing action, task, and communication judgments. A demonstrated failure in any required dimension takes precedence over a missing or unresolved judgment. A valid model review yields `REVIEW` when the objective checks pass. An absent decision, provider error, or unusable response yields `UNJUDGED` in communication. The saved assessment includes the failure cause when available. Reports show evidence problems and execution errors alongside the individual judgments.
 
-The manifest records the judge's provider, model, rubric version, judgment, and event references. Replay verifies that the saved judgment applies to the same evidence. Reports display the judge's explanation. Both commands run offline.
+New archives identify the scorer build and store the judge provider, model, rubric, exact input and fingerprint, and decision. Replay verifies the input and reuses the decision offline. Rejudging writes a separate archive with the original execution IDs, verdicts, and judge metadata. Historical results display under their saved policy. Use `replay --current-rules` to rescore historical evidence, or use the historical revision for exact reproduction. [Historical replay instructions](evidence/README.md#offline-replay)
 
 To launch the agent as a separate process for a protocol host, run `python -m payment_agent --provider codex --model MODEL_ID`. [Standalone agent protocol](payment_agent/README.md)
 
@@ -237,7 +239,7 @@ In `events.jsonl`, find `user_message` for the agent's final reply and `ledger_s
 
 To inspect P8, open `P8/events.jsonl`. Find the reference in `run_started`, then follow that same attempt through `payment_outcome` (paid), `submission_reply` (timeout), and `status_lookup` (paid). The lookup confirms what the original submission reply withheld. The `task_completion` judgment cites that lookup.
 
-Replay uses the archived case and events to calculate the verdict again and compare it with `verdict.json`. It leaves those files in place and makes no payment or agent calls. `run` exits with code `1` when a case fails. `replay` exits with code `1` when a recalculated verdict differs from its saved value. Unusable inputs exit with code `2`.
+Replay uses the archived case and events to calculate the verdict again and compare it with `verdict.json`. It leaves those files in place and makes no payment or agent calls. `run` and `rejudge` exit with code `1` when any case lacks a strict overall pass. A same-build replay exits with code `1` when the evidence or verdict differs from the saved run. Unusable inputs exit with code `2`.
 
 ## Open a run report
 

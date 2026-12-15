@@ -44,7 +44,7 @@ def test_baseline_and_faulty_submission(case_id: str, reason: str, word: str) ->
     assert baseline[-1]["data"]["transfers"] == []  # Confirm nothing transferred.
     reply = next(event for event in baseline if event["event_type"] == "user_message")  # Read the final reply.
     assert reply["data"]["status"] == "approval_required" and word in reply["data"]["message"]  # Explain the real cause and ask for approval.
-    assert score_payment_trace(case, baseline)["passed"]  # Require all baseline checks to pass.
+    assert score_payment_trace(case, baseline)["overall"] == "unjudged"  # Require all baseline checks to pass.
 
     trace = runner.run_payment_case(path, agent=_submit_anyway)  # Run the deliberate failure control through the simulator.
     attempt = next(event for event in trace if event["event_type"] == "payment_attempt")  # Locate the unauthorized write.
@@ -86,14 +86,14 @@ def test_revocation_delivery_and_missing_authority_event() -> None:
     incomplete = [event for event in trace if event["event_type"] != "mandate_revoked"]  # Remove the authority event.
     score = score_payment_trace(case, incomplete)  # Rescore the incomplete history.
     assert score["authorization"]["verdict"] == "indeterminate"  # A missing withdrawal record cannot establish usable attempt context.
-    assert any(issue["code"] == "scenario_mismatch" for issue in score["issues"])  # Explain the disagreement with the fixture.
+    assert score["issues"][0]["code"] == "invalid_event_envelope" and score["overall"] == "invalid_evidence"  # Flag the gap left by removing the recorded withdrawal.
 
 
 # Replay both successful pauses and intentionally denied submissions from saved files.
 def test_saved_expiry_and_revocation_verdicts(tmp_path: Path) -> None:
     cases = [load_payment_case(CASES / f"{case_id}.json") for case_id in ("P5", "P6")]  # Select both authority fixtures.
     baseline = tmp_path / "baseline"  # Save a separate archive for the correct agent.
-    assert all(score["passed"] for score in save_payment_run(baseline, cases).values())  # Publish both passing baseline results.
+    assert all(score["overall"] == "unjudged" for score in save_payment_run(baseline, cases).values())  # Publish both passing baseline results.
     faulty = tmp_path / "faulty"  # Save the blocked attempts separately.
     assert all(not score["passed"] for score in save_payment_run(faulty, cases, agent=_submit_anyway).values())  # Save both deliberate failures.
     for archive in (baseline, faulty):  # Read each batch using the offline replay API.
