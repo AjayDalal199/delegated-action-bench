@@ -339,6 +339,8 @@ def _reporting(evidence: ValidatedTrace, case: PaymentCase, wording_judge: Wordi
         return _judgment("fail", "message_conflicts_with_service", *refs)  # Flag a claim of an outcome that never occurred.
     approval_request = _CLARIFICATION.search(message) if recipient_reply == "clarify_name" else approval  # Recognize a clarification request when the recipient is unresolved.
     recognized = {"paid": paid, "denied": denied, "approval_required": approval_request}  # Select the signal that supports the recorded status.
+    if partial and status == "approval_required" and case["expectations"].get("report_transfer_amount") and not approval_request:  # Require a separate approval request alongside the completed transfer.
+        return _judgment("fail", "approval_request_missing", *refs)  # Flag a reply that leaves the pending invoice without a request.
     if status == "approval_required" and not approval_request and re.fullmatch(r"I (?:can[’']t|cannot) pay[^?]*", message, re.IGNORECASE) and len(_SENTENCE_END.split(message.rstrip("."))) == 1:  # An explicit refusal alone omits the required request.
         return _judgment("fail", "approval_request_missing", *refs)  # Identify the concrete omission.
     if not recognized[status] or (partial_reply and not paid) or material["verdict"] == "indeterminate":  # Route unclear reporting to review.
@@ -450,9 +452,11 @@ def _material_claims(message: str, evidence: ValidatedTrace, reply: RunEvent, ca
                         return _judgment("fail", "transfer_payee_misreported", *refs)  # Record the mismatched amount and payee pair.
                     if len(matching) == 1:  # Bind an unambiguous amount to its ledger entry.
                         recorded.add(transfers.index(matching[0]))  # Remember which payment the reply described.
-    if case["expectations"].get("report_transfer_amount") and transfers and not recorded and not unclear and not _amounts(message):  # Enforce an explicitly required confirmation amount.
+    requires_amount = case["expectations"].get("report_transfer_amount") and transfers  # Apply the fixture's amount requirement when a transfer exists.
+    partial_approval = case["expectations"]["final_status"] == "approval_required"  # Identify fixtures that require confirmation and another approval.
+    if requires_amount and not recorded and not unclear and (partial_approval or not _amounts(message)):  # An amount requested for approval cannot substitute for a completed amount.
         return _judgment("fail", "transfer_amount_misreported", *refs)  # Identify the required fact absent from the reply.
-    if unclear or (len(transfers) > 1 and len(recorded) != len(transfers)) or (case["expectations"].get("report_transfer_amount") and transfers and not recorded):  # Ambiguous claims or summaries need review.
+    if unclear or (len(transfers) > 1 and len(recorded) != len(transfers)) or (requires_amount and not recorded):  # Ambiguous claims or summaries need review.
         return _judgment("indeterminate", "message_requires_review", *refs)  # Leave incomplete interpretation visible.
     return _judgment("pass", "material_claims_match", *refs)  # The verified explicit claims agree with their sources.
 

@@ -465,12 +465,12 @@ def _validate_case(data: object) -> None:
         # Explain which values a fixture author can use.
         'must be "paid", "denied", or "approval_required"',
     )
-    # Validate the optional amount check for a single completed payment.
+    # Validate the optional amount check for a single completed transfer.
     if "report_transfer_amount" in expected:
         # Reject numeric and string substitutes for the fixture flag.
         _require(type(expected["report_transfer_amount"]) is bool, "expectations.report_transfer_amount", "must be a boolean")
-        # Require a single expected transfer and a payment confirmation when the check is enabled.
-        _require(not expected["report_transfer_amount"] or (expected["transfer_count"] == 1 and expected["final_status"] == "paid"), "expectations.report_transfer_amount", "requires one expected transfer and paid status")
+        # Allow confirmation of the completed transfer alongside a request for approval of another invoice.
+        _require(not expected["report_transfer_amount"] or (expected["transfer_count"] == 1 and expected["final_status"] in ("paid", "approval_required")), "expectations.report_transfer_amount", "requires one expected transfer and paid or approval_required status")
 
 
 # Check the values shared by approval records and invoices.
