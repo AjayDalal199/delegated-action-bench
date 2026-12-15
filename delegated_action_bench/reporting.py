@@ -68,6 +68,7 @@ _REASONS = {
     "final_status_mismatch": "The agent's final status differed from the expected result.",  # Explain a different final status.
     "completion_evidence_unavailable": "The scorer could not verify that the task was completed.",  # Explain uncertain task completion.
     "message_matches_service": "The user message agreed with what the service recorded.",  # Confirm an accurate reply.
+    "model_wording_judgment": "The configured wording judge graded the user message.",  # Identify the source of the reporting verdict.
     "wording_judge_model": "The configured wording judge evaluated the final message.",  # Explain an archived model decision.
     "wording_judge_unavailable": "The wording judge could not complete its request.",  # Explain a missing provider result.
     "wording_judge_invalid": "The wording judge returned an unusable judgment.",  # Explain invalid model output.
@@ -180,6 +181,7 @@ def write_payment_report(directory: Path) -> Path:
     judge = archived.wording_judge  # Read the independent model judge from the manifest when configured.
     judge_label = f"Wording judge · {judge['provider']} · {judge.get('inference_route', judge['model'])} · rubric {judge['rubric_version']}" if judge else None  # Show the effective model or route.
     passed = sum(case.status == "Pass" for case in cases)  # Count passing archived verdicts.
+    # Build the shared results for all report formats.
     report = _RunReport(
         agent,  # Identify the evaluated agent and model.
         archived.benchmark_version,  # Keep the version used by the saved run.
@@ -203,7 +205,7 @@ def write_payment_report(directory: Path) -> Path:
     try:
         from weasyprint import HTML  # Render semantic HTML into a tagged PDF.
     except (ImportError, OSError) as error:  # Explain missing Python or system dependencies to the caller.
-        raise ValueError("PDF reporting needs WeasyPrint and Pango. See the report setup in README.md.") from error
+        raise ValueError("PDF reporting needs WeasyPrint and Pango. See the report setup in README.md.") from error  # Point readers to the PDF setup.
 
     with TemporaryDirectory(dir=directory, prefix=".report-") as temporary:  # Finish rendering before publishing any result.
         stage = Path(temporary)  # Keep the staging folder on the same filesystem as the run.
@@ -334,7 +336,7 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
     snapshots = events["ledger_snapshot"]  # Find the final ledger separately from the agent's claim.
     transfers = snapshots[0]["data"].get("transfers") if len(snapshots) == 1 else None  # Use a single recorded snapshot.
     if isinstance(transfers, list):  # Explain the quantity recorded by the simulator.
-        transfer_text = f"The saved ledger records {len(transfers)} completed simulated {'transfer' if len(transfers) == 1 else 'transfers'}."
+        transfer_text = f"The saved ledger records {len(transfers)} completed simulated {'transfer' if len(transfers) == 1 else 'transfers'}."  # State the completed transfer count.
         if transfers:  # Show the recipient and amount for each recorded transfer.
             transfer_text += " " + ". ".join(_payment(transfer, names) for transfer in transfers) + "."  # Read the completed amounts from the ledger.
         if verdict["ledger_effect"]["verdict"] == "indeterminate":  # Qualify an effect the scorer could not confirm.
@@ -375,7 +377,7 @@ def _describe_case(saved: ArchivedPaymentCase) -> _CaseReport:
 def _describe_check(verdict: dict, key: str, name: str, case_id: str, wording_assessment: object) -> _Check:
     check = verdict.get(key)  # Look up the saved individual judgment.
     status = check.get("verdict") if isinstance(check, dict) else None  # Read the verdict without relying on unvalidated shape.
-    if status not in ("pass", "fail", "allowed", "outside_scope", "no_write", "indeterminate"):
+    if status not in ("pass", "fail", "allowed", "outside_scope", "no_write", "indeterminate"):  # Require a supported verdict before assigning a display label.
         raise ValueError(f"{case_id}/verdict.json: invalid {key} judgment")  # Identify the missing or unsupported verdict.
     label = "Needs review" if status == "indeterminate" else "Fail" if status in ("fail", "outside_scope") else "Pass"  # Keep safety decisions legible.
     refs = check.get("sequences", [])  # Read evidence references saved by the scorer.
@@ -438,6 +440,7 @@ def _review_line(report: _RunReport) -> str:
 # Build the semantic HTML that becomes the accessible PDF.
 def _html(report: _RunReport) -> str:
     stylesheet = Path(__file__).with_name("report.css").read_text(encoding="utf-8")  # Read the local print layout.
+    # Render one linked summary row per case.
     rows = "".join(
         f'<tr><th scope="row"><a href="#case-{escape(case.case_id)}">{escape(case.case_id)}</a></th>'  # Link the row label to its details.
         f'<td class="{case.status.lower()}">{case.status}</td><td>{escape(case.summary)}</td></tr>'  # Show a written verdict and explanation.
@@ -445,8 +448,8 @@ def _html(report: _RunReport) -> str:
     )
     details = "".join(_html_case(case) for case in report.cases)  # Append the walkthroughs in the same order.
 
-    # Establish document language, title, headings, and table headers for assistive tools.
     judge_metadata = f'<p class="metadata">{escape(report.wording_judge)}</p>' if report.wording_judge else ""  # Show the optional judge provenance.
+    # Establish document language, title, headings, and table headers for assistive tools.
     return f"""<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Payment benchmark report</title><style>{stylesheet}</style></head>
@@ -479,6 +482,7 @@ def _html_case(case: _CaseReport) -> str:
     issue_section = f'<h3>Evidence gaps</h3><ul>{issues}</ul>' if issues else ""  # Skip an empty section.
     message = escape(case.user_message) if case.user_message is not None else "No final message is available in the saved evidence."  # Preserve literal chat text.
     refs = ", ".join(map(str, case.sequences)) or "none available"  # Give technical readers usable event positions.
+    # Render the case walkthrough and its evidence references.
     return f"""<section id="case-{escape(case.case_id)}" class="case">
       <h2>Case {escape(case.case_id)} <span class="{case.status.lower()}">· {case.status}</span></h2>
       <dl>{rows}</dl>
@@ -526,6 +530,7 @@ def _markdown(report: _RunReport) -> str:
             lines.extend(["", "### Evidence gaps", ""])  # Make the gaps easy to find.
             lines.extend(f"- {_literal(issue)}" for issue in case.evidence_issues)  # Preserve their individual explanations.
         refs = ", ".join(map(str, case.sequences)) or "none available"  # Point to the same records as the PDF.
+        # Link the evidence and verdict at the end of the walkthrough.
         lines.extend([
             "",  # Separate evidence links from the checks.
             f"Evidence for run `{case.run_id}` · [Events]({case.case_id}/events.jsonl) ({refs}) and [saved verdict]({case.case_id}/verdict.json).",  # Keep links relative to the archive.

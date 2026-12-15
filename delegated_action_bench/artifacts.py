@@ -42,6 +42,8 @@ from .wording import REPLAY_RUBRIC_VERSIONS, WordingAssessment, WordingInput, Wo
 _PROJECT_FILE = Path(__file__).resolve().parent.parent / "pyproject.toml"
 # Give the saved artifact layout its own version, separate from fixture and trace versions.
 _FORMAT_VERSION = "1"
+# Identify the scorer that uses the configured judge before the local wording rules.
+_SCORING_VERSION = "3"
 
 
 # Identify a case, its exact fixture contents, and the run that produced its evidence.
@@ -139,7 +141,7 @@ def save_payment_run(
     manifest = {  # Store batch metadata independently of any individual case.
         "schema_version": _FORMAT_VERSION,  # Keep the existing archive layout readable.
         "benchmark_version": benchmark_version,  # Identify the benchmark release.
-        "scoring_version": "2",  # Distinguish the current scoring rules from historical verdicts.
+        "scoring_version": _SCORING_VERSION,  # Record which wording policy produced the verdicts.
         "agent": agent_metadata,  # Record the agent configuration.
         **({"wording_judge": wording_judge.metadata()} if wording_judge is not None else {}),  # Preserve judge configuration.
         "selected_case_count": len(cases),  # Retain the intended denominator after an interruption.
@@ -196,8 +198,14 @@ def replay_payment_run(directory: Path) -> dict[str, ReplayResult]:
             used.append(assessment)  # Track whether the saved response was applicable.
             return assessment  # Reproduce the originally supplied judge response.
         try:  # Point to the affected case if it cannot replay its wording judgment.
-            score = score_payment_trace(saved.case, saved.records, wording_judge=judge if saved.wording_assessment is not None else None)  # Recalculate from saved evidence alone.
-            if archived.scoring_version == "2" and saved.wording_assessment is not None and not used:  # Detect a contradictory edit that bypassed the judge.
+            # Score the archive with its original evidence and wording policy.
+            score = score_payment_trace(
+                saved.case,  # Restore the saved requirements.
+                saved.records,  # Score the original observations.
+                wording_judge=judge if saved.wording_assessment is not None else None,  # Reuse any saved assessment without contacting the provider.
+                judge_first=archived.scoring_version == _SCORING_VERSION,  # Apply the wording policy used when the run was saved.
+            )
+            if archived.scoring_version in ("2", _SCORING_VERSION) and saved.wording_assessment is not None and not used:  # Detect inconsistent evidence that made the saved judgment inapplicable.
                 raise ValueError("saved wording judgment does not match the replayed evidence")  # Identify altered evidence.
         except ValueError as error:  # Identify which saved entry could not be verified.
             raise ValueError(f"{saved.case['case_id']}: {error}") from error  # Include the case in the CLI error.
@@ -228,6 +236,7 @@ def load_archived_payment_run(directory: Path) -> ArchivedPaymentRun:
         # Require the benchmark release and agent version to be recorded.
         raise ValueError(f"{manifest_path}: missing benchmark or agent version metadata")
     judge = manifest.get("wording_judge")  # Read the optional recorded model and rubric.
+    # Validate the provider, model, and rubric of a configured judge.
     if "wording_judge" in manifest and (
         not isinstance(judge, dict)  # Require a structured judge configuration when present.
         or not all(isinstance(judge.get(key), str) and judge[key].strip() for key in ("provider", "model"))  # Identify the chosen provider and model.
@@ -235,7 +244,7 @@ def load_archived_payment_run(directory: Path) -> ArchivedPaymentRun:
     ):
         raise ValueError(f"{manifest_path}: invalid or unsupported wording judge metadata")  # Reject an unreadable judge configuration.
     entries = manifest.get("cases")  # Read the saved cases in execution order.
-    if not isinstance(entries, list) or (not entries and manifest.get("scoring_version") != "2"):  # Accept an empty current batch that stopped before any case began.
+    if not isinstance(entries, list) or (not entries and manifest.get("scoring_version") not in ("2", _SCORING_VERSION)):  # Accept empty interrupted batches from either durable archive version.
         raise ValueError(f"{manifest_path}: expected a case list")  # Reject an unreadable manifest.
 
     cases: list[ArchivedPaymentCase] = []  # Keep archived cases in manifest order.

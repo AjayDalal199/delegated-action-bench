@@ -109,7 +109,7 @@ uv run python -m delegated_action_bench report runs/upi-wording
 
 To switch judges, change the two judge flags. The supported providers are `gemini`, `huggingface`, `sarvam`, and `codex`. Use the usual provider credential or Codex sign-in. The agent's own `--provider` and `--model` settings select the model being evaluated.
 
-The judge reads the final message and verified payment evidence. The benchmark grounds explicit amounts and payees in the ledger or pending invoice and sends unfamiliar phrasing to review. The optional judge result is archived alongside the reporting result for independent comparison. A provider error is recorded as an unavailable judgment.
+When configured, the judge reviews each verified final reply before the local wording checks. Its valid assessment determines the wording verdict. The benchmark independently checks structured status and payment evidence. If the provider is unavailable or returns an invalid assessment, the local wording rules grade the message. A valid indeterminate assessment goes to review.
 
 The manifest records the judge's provider, model, rubric version, judgment, and event references. Replay verifies that the saved judgment applies to the same evidence. Reports display the judge's explanation. Both commands run offline.
 
