@@ -60,6 +60,10 @@ class PaymentTools:
             result = self._observations.lookup()
             # Advance the trusted service clock to the time of the last delivered update.
             self._trace.scenario_time = self._observations.scenario_time
+            # Apply the withdrawal under the tool lock before the refresh result can lead to a submission.
+            if result is not None and "mandate_revocation" in result:
+                # Withdraw the mandate using the fixture event received from the simulator.
+                self._service.revoke_mandate(result["mandate_revocation"]["mandate_id"])
             # Store the exact lookup result independently of its consumer.
             self._trace.record("tool_boundary", "invoice_lookup", {"result": deepcopy(result)})
             # Return the information the agent can use for its next decision.

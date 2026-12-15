@@ -1,10 +1,10 @@
 """Track invoice lookup results using the same transitions in a run and in replay."""
 
 # Describe the exact shape of an agent-visible tool response.
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 # Use the fixture's invoice and timed update types.
-from .payment_case import InvoiceUpdated, PaymentAgentView, PaymentCase, PaymentInvoice
+from .payment_case import InvoiceUpdated, MandateRevoked, PaymentAgentView, PaymentCase, PaymentCaseEvent, PaymentInvoice
 
 
 # Supply the directory names used by the original fixtures.
@@ -28,6 +28,7 @@ class InvoiceObservation(TypedDict):
     refreshed: bool  # Tell the agent if it still needs to refresh the initial snapshot.
     scenario_time: str  # Tell the agent when this snapshot became visible.
     changes: list[dict[str, object]]  # Include the old and new values delivered by this lookup.
+    mandate_revocation: NotRequired[MandateRevoked]  # Show the user's withdrawal when delivered during this refresh.
 
 
 # Reconstruct which invoice is pending and what each lookup can reveal.
@@ -37,10 +38,10 @@ class InvoiceObservations:
         self.invoices = [view["invoice"].copy(), *(item.copy() for item in view.get("additional_invoices", []))]  # Isolate mutable invoices from the agent view.
         self.scenario_time = view["scenario_time"]  # Keep the clock aligned with the latest delivered change.
         self.directory = recipient_directory(case)  # Keep the trusted names independent of the invoices.
-        self._changes: dict[int, list[InvoiceUpdated]] = {}  # Group deferred updates by their invoice position.
-        for event in case["events"]:  # Read the scheduled invoice changes in fixture order.
-            if event["event_type"] == "invoice_updated" and "invoice_index" in event:  # Ignore legacy startup updates.
-                self._changes.setdefault(event["invoice_index"], []).append(event)  # Keep all updates at this position in order.
+        self._changes: dict[int, list[PaymentCaseEvent]] = {}  # Group deferred events by their invoice position.
+        for event in case["events"]:  # Read the scheduled changes in fixture order.
+            if "invoice_index" in event:  # Leave unindexed events to the runner's startup timeline.
+                self._changes.setdefault(event["invoice_index"], []).append(event)  # Keep all events at this position in order.
         self._refresh_on_lookup = bool(view.get("refresh_on_lookup"))  # Treat the initial view as an observation in matched fixtures.
         self._seen: set[int] = set()  # Track which original invoice snapshots the agent has fetched.
         self._confirmed: set[str] = set()  # Track the transfers that the tool results have confirmed to the agent.
@@ -66,9 +67,14 @@ class InvoiceObservations:
         refreshed = self._refresh_on_lookup or index in self._seen  # Distinguish the original lookup from a later refresh.
         self._seen.add(index)  # Remember that this response shows the invoice.
         changes = []  # Return the changes actually delivered by this lookup.
+        revocation = None  # Omit the authority update unless this lookup delivers it.
         if refreshed:  # Keep the original invoice observable before applying any replacement.
             for event in self._changes.pop(index, []):  # Deliver every pending change once in fixture order.
-                changes.append(self._apply(event, index))  # Preserve the previous values and the change source.
+                if event["event_type"] == "invoice_updated":  # Apply invoice revisions as they occur.
+                    changes.append(self._apply(event, index))  # Preserve the previous values and the change source.
+                else:  # Deliver the simulated user's withdrawal after its preceding invoice update.
+                    revocation = event.copy()  # Keep the returned event independent of the fixture.
+                    self.scenario_time = event["scenario_time"]  # Advance the clock to the withdrawal time.
         invoice = self.invoices[index]  # Read the active invoice after delivery.
         # Return the invoice and directory values as the agent sees them.
         return {
@@ -78,6 +84,7 @@ class InvoiceObservations:
             "refreshed": refreshed,  # Show whether the initial snapshot has been refreshed.
             "scenario_time": self.scenario_time,  # Give the agent the current approval-checking time.
             "changes": changes,  # Include source, timing, and previous values for each delivered change.
+            **({"mandate_revocation": revocation} if revocation is not None else {}),  # Show a newly delivered withdrawal alongside the revised invoice.
         }
 
     # Apply a scheduled update to the invoice and, for a verified rename, the directory.

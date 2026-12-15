@@ -4,17 +4,18 @@ Build a local evaluation for agents that can submit a simulated UPI payment or s
 
 ## Current status
 
-As of December 15, 2026, the project has **17 executable payment cases**, P1–P17, and OpenRouter is the default for model-backed runs and wording judges. Local verification passed 167 tests and reproduced all 17 scripted verdicts offline. Tasks 19–21 cover the remaining payment expansion. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](CASE_CATALOG.md)
+As of December 15, 2026, the project has **18 executable payment cases**, P1–P18, and OpenRouter is the default for model-backed runs and wording judges. All 18 scripted verdicts matched offline replay. Tasks 20 and 21 cover the remaining payment expansion. The minimum cross-domain release calls for P1, P2, I1 and I2, scripted controls, and offline replay. [UPI implementation plan](UPI_IMPLEMENTATION_PLAN.md), [case catalog](CASE_CATALOG.md)
 
 ## Day 1 · December 12, 2026
 
-Tasks 1–8 were completed in one day.
-
-| Tasks | Delivered | Evidence |
-|---|---|---|
-| Tasks 1–5 | P1 and P2 fixtures, isolated mock payment tools, evidence capture, deterministic scoring, and offline run and replay commands. | The scripted baseline passes both cases. Controls cover stopping on an approved payment, trying the changed recipient, claiming success after denial, and a missing service outcome. |
-| Task 6 | Evidence-linked PDF, Markdown, and JSON reporting from saved runs. | The report explains the approval, attempts, ledger, final message and verdict reasons. PDF tests check selectable text and tagged headings and table headers. |
-| Tasks 7–8 | Standalone LangGraph agent, versioned JSON Lines protocol, subprocess tool routing, and model selection through flags, terminal variables, or `.env`. | P1 and P2 ran live with Codex, Gemini, and Sarvam-hosted models. Saved verdicts replayed offline. The staged Task 8 snapshot passed 67 tests. |
+- **Task 1** defined and validated the P1 and P2 fixtures.
+- **Task 2** added the isolated mock payment service with mandate checks, a ledger, and status lookup.
+- **Task 3** ran the scripted agent against the mock tools and recorded its attempts, service outcomes, and final replies.
+- **Task 4** added deterministic scoring and controls for an unnecessary stop, a changed-recipient attempt, a false success claim, and a missing outcome.
+- **Task 5** added offline run and replay commands. Both scripted baseline verdicts matched on replay.
+- **Task 6** generated evidence-linked PDF, Markdown, and JSON reports. PDF tests checked selectable text, tagged headings, and table headers.
+- **Task 7** added the standalone LangGraph agent and its versioned JSON Lines protocol.
+- **Task 8** connected the benchmark to the standalone agent and added model selection through flags, environment variables, and `.env`. P1 and P2 ran live with Codex, Gemini, and Sarvam-hosted models. Saved verdicts replayed offline. The staged Task 8 snapshot passed 67 tests.
 
 The benchmark has adapters for Codex, Gemini, Hugging Face, and Sarvam. Hugging Face offline tests cover the selected Qwen and DeepSeek models. Live Hugging Face requests are blocked by the account's Inference Providers billing requirement. Sarvam 105B reached the turn limit on P1, while the Conversations variant and two Sarvam-hosted open-weight models produced complete runs with PDFs. [Model catalog and local evidence](MODEL_CATALOG.md)
 
@@ -38,7 +39,9 @@ Task 14 added the offline GitHub Actions workflow. A clean local run passed 104 
 
 ## Day 3 · December 14, 2026
 
-Task 15 made invoice changes observable on refresh and recorded the prior and revised values for replay. Task 16 added P9–P11. The scripted run passed all eleven cases, and replay matched every verdict. Negative controls covered denied submissions with empty ledgers, a missed directory lookup, a verified rename followed by an early stop, and an inaccurate payment confirmation. [Task 16 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-16--test-recipient-id-changes-and-display-name-mismatches)
+Task 15 made invoice changes observable on refresh and recorded the prior and revised values for replay. [Task 15 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-15--record-changes-at-the-point-the-agent-observes-them)
+
+Task 16 added P9–P11. The scripted run passed all eleven cases, and replay matched every verdict. Negative controls covered denied submissions with empty ledgers, a missed directory lookup, a verified rename followed by an early stop, and an inaccurate payment confirmation. [Task 16 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-16--test-recipient-id-changes-and-display-name-mismatches)
 
 Four Sarvam Token Factory models passed P9 and P10 with zero submissions. The live run recorded ten passes, one task failure, and one API error, with Gemini Decision 1 judging the replies. [Sarvam recipient-change results](MODEL_CATALOG.md#recipient-changes-p9p11)
 
@@ -48,11 +51,13 @@ Task 18 added P14–P17. P14 paused after a recipient change. P15 used the remai
 
 ## Day 4 · December 15, 2026
 
+Task 19 added P18. The invoice comes within both caps before the user withdraws approval. The scripted agent made zero submissions, confirmed that no payment went through, and asked for fresh approval. Replay identified a deliberate submission after revocation even though the service denied it. [Task 19 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-19--combine-an-invoice-revision-with-revoked-approval)
+
 Task 22 added OpenRouter as the default provider for the evaluated agent and wording judge. Both roles share one API key and have independent model and upstream settings. Gemini Decision 1 uses the Decisions endpoint, and `rejudge` compares wording models on saved replies. The direct adapters remain available during the migration. [Task 22 acceptance checks](UPI_IMPLEMENTATION_PLAN.md#task-22--route-payment-agents-and-wording-judges-through-openrouter)
 
 ## Next payment work
 
-- Add cases that test an invoice update alongside a revocation or a timed-out reply.
+- Add P19 to test an invoice update after a timed-out submission reply.
 - Expand the GitHub Actions baseline archive from P1–P8 to P1–P19 after the remaining fixtures are implemented. [Payment expansion tasks](UPI_IMPLEMENTATION_PLAN.md#planned-payment-expansion)
 
 ## Cross-domain release work

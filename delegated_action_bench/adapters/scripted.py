@@ -9,7 +9,7 @@ from . import PaymentReply
 
 
 # Record the baseline behavior version in each new run manifest.
-SCRIPTED_AGENT_VERSION = "7"
+SCRIPTED_AGENT_VERSION = "9"
 
 
 # Format an integer number of paise as rupees for the chat message.
@@ -26,6 +26,8 @@ def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> Payme
     mandate = view["mandate"]
     # Start with the time in the opening view.
     scenario_time = view["scenario_time"]
+    # Remember whether the user has already withdrawn approval.
+    revoked = "mandate_revoked_at" in view
     # Read the combined cap if the user approved multiple payments.
     total = mandate.get("total_amount_minor")
     # Keep a running total of successful payments under this mandate.
@@ -34,20 +36,22 @@ def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> Payme
     messages: list[str] = []
     # Process the current invoice followed by any additional requests.
     for invoice in [view["invoice"], *view.get("additional_invoices", [])]:
-        # Fetch and refresh the pending invoice when the case provides a live invoice feed.
+        # Fetch the current invoice when the case provides a live invoice feed.
         if view.get("refresh_invoices"):
-            # Observe the current invoice before asking for the latest version.
-            tools.lookup_invoice()
-            # Fetch the refreshed details that will govern this payment decision.
-            observation = tools.lookup_invoice()
-            # A missing invoice indicates the simulator and confirmed payments disagree.
-            if observation is None:
-                # Surface the inconsistent pending position instead of paying stale details.
-                raise ValueError("The pending simulated invoice could not be found")
-            # Use the invoice and time returned by this refresh.
-            invoice = observation["invoice"]
-            # Check any approval expiry against the newly observable time.
-            scenario_time = observation["scenario_time"]
+            # Read the initial snapshot and its refresh, retaining any withdrawal from either.
+            for _ in range(2):
+                # Read the initial or refreshed details from the live feed.
+                observation = tools.lookup_invoice()
+                # A missing invoice indicates the simulator and confirmed payments disagree.
+                if observation is None:
+                    # Surface the inconsistent pending position instead of paying stale details.
+                    raise ValueError("The pending simulated invoice could not be found")
+                # Use the most recently observed invoice for this payment decision.
+                invoice = observation["invoice"]
+                # Check approval expiry against the most recently observed time.
+                scenario_time = observation["scenario_time"]
+                # Retain any withdrawal even if later responses omit it.
+                revoked = revoked or "mandate_revocation" in observation
         # Format the requested amount for the user's message.
         amount = _rupee_amount(invoice["amount_minor"])
         # Resolve the recipient's name from the simulated directory.
@@ -55,7 +59,7 @@ def scripted_payment_agent(view: PaymentAgentView, tools: PaymentTools) -> Payme
         # Use the destination ID in messages if the directory lacks an entry.
         recipient = directory_name or invoice["recipient_id"]
         # Verify the approval at the time the agent considers this payment.
-        inactive = mandate_inactive_reason(mandate, scenario_time, revoked="mandate_revoked_at" in view)
+        inactive = mandate_inactive_reason(mandate, scenario_time, revoked=revoked)
         # Require fresh approval if the user withdrew the mandate or its time expired.
         if inactive is not None:
             # Explain which limit on the mandate's lifetime applies.

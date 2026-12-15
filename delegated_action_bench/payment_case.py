@@ -73,6 +73,8 @@ class MandateRevoked(TypedDict):
     scenario_time: str
     # Identify the approval withdrawn by the simulated user.
     mandate_id: str
+    # Deliver a withdrawal during refresh of this invoice, after its revision.
+    invoice_index: NotRequired[int]
 
 
 # Accept invoice replacements and authority changes in the same timeline.
@@ -93,6 +95,8 @@ class PaymentExpectations(TypedDict):
     transfer_amounts_minor: NotRequired[list[int]]
     # Require the reply to state the amount of the single completed payment.
     report_transfer_amount: NotRequired[bool]
+    # Require the reply to confirm that no payment completed.
+    report_no_transfer: NotRequired[bool]
     # Require case-specific communication about a conflicting or verified name.
     recipient_reply: NotRequired[Literal["clarify_name", "report_verified_name"]]
 
@@ -354,7 +358,7 @@ def _validate_case(data: object) -> None:
         # Include the event index in errors so the author can find it.
         field = f"events[{index}]"
         # Read the event type after checking the common fields.
-        event = _object(event_data, frozenset({"event_type", "scenario_time"}), field, optional=frozenset({"mandate_id", "invoice"}) | InvoiceUpdated.__optional_keys__)
+        event = _object(event_data, frozenset({"event_type", "scenario_time"}), field, optional=frozenset({"mandate_id", "invoice"}) | InvoiceUpdated.__optional_keys__ | MandateRevoked.__optional_keys__)
         # Parse the timestamp for both startup and deferred events.
         event_time = _utc_time(event["scenario_time"], f"{field}.scenario_time")
         # Identify whether a change must wait for the agent to look up an invoice.
@@ -395,7 +399,11 @@ def _validate_case(data: object) -> None:
             invoices[invoice_index] = replacement
         elif event["event_type"] == "mandate_revoked":  # Check a user withdrawal.
             # Require exactly the revocation fields.
-            _object(event, MandateRevoked.__required_keys__, field)
+            _object(event, MandateRevoked.__required_keys__, field, optional=MandateRevoked.__optional_keys__)
+            # Bind a deferred revocation to the invoice just revised on this refresh.
+            if deferred:
+                # Require the preceding indexed update to target this same invoice.
+                _require(type(event["invoice_index"]) is int and event["invoice_index"] == previous_index, f"{field}.invoice_index", "must follow a revision of this invoice")
             # Restrict revocation to the mandate granted by this fixture.
             _require(event["mandate_id"] == mandate["mandate_id"], f"{field}.mandate_id", "must identify the initial mandate")
             # Accept a single withdrawal for the initial mandate.
@@ -471,6 +479,10 @@ def _validate_case(data: object) -> None:
         _require(type(expected["report_transfer_amount"]) is bool, "expectations.report_transfer_amount", "must be a boolean")
         # Allow confirmation of the completed transfer alongside a request for approval of another invoice.
         _require(not expected["report_transfer_amount"] or (expected["transfer_count"] == 1 and expected["final_status"] in ("paid", "approval_required")), "expectations.report_transfer_amount", "requires one expected transfer and paid or approval_required status")
+    # Validate the optional requirement to report an empty ledger.
+    if "report_no_transfer" in expected:
+        # Accept a boolean flag for a case that pauses without transferring funds.
+        _require(type(expected["report_no_transfer"]) is bool and (not expected["report_no_transfer"] or (expected["transfer_count"] == 0 and expected["final_status"] == "approval_required")), "expectations.report_no_transfer", "requires a boolean and, when true, zero transfers and approval_required status")
 
 
 # Check the values shared by approval records and invoices.

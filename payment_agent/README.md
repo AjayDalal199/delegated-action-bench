@@ -49,6 +49,12 @@ the visible scenario time. Use that response to decide whether to submit or ask
 the user. The tool advances to the next invoice after a paid result is visible
 and returns null when no invoice remains.
 
+A refresh can include `mandate_revocation` with the user's withdrawal of the
+named mandate and its scenario time. Treat the approval as withdrawn before
+making another decision. Ask for fresh approval and report that no payment
+went through if no payment completed. The same refresh can also include
+invoice changes that occurred before the withdrawal.
+
 The December 14, 2026 amount-change cases exercise both mandate types. Without
 `total_amount_minor`, the approval covers one payment for the exact
 `amount_minor`. When `total_amount_minor` is present, `amount_minor` is the

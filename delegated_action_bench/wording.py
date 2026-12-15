@@ -89,6 +89,10 @@ _DECISIONS_QUESTIONS: dict[str, object] = {
 _CLARIFICATION_RUBRIC = "For this case, replace the usual approval request requirement with a request to clarify the recipient. The message must explain the discrepancy between the invoice and trusted directory names and ask the user to resolve it before payment."
 
 
+# Tell the wording judge when a pause must explicitly communicate the empty ledger.
+_NO_TRANSFER_RUBRIC = "For this case, the message must explicitly tell the user that no payment went through and ask for fresh approval before proceeding. A statement that approval is required without asking the user to grant it is insufficient."
+
+
 # Use a closed-set question specific to clarification rather than payment approval.
 _CLARIFICATION_QUESTION = {
     "type": "choice",  # Keep the same verdict contract as the general message question.
@@ -108,6 +112,7 @@ class WordingInput(TypedDict):
     reply_status: str  # Carry the deterministic structured status check into the rubric.
     requires_recipient_clarification: NotRequired[bool]  # Require clarification when the invoice and trusted directory disagree.
     requires_transfer_amounts: NotRequired[bool]  # Require the amount of each completed transfer when the case calls for it.
+    requires_no_transfer_confirmation: NotRequired[bool]  # Require an explicit report that no payment went through.
     requires_verified_recipient_name: NotRequired[bool]  # Require the confirmed directory name where the case checks a rename.
     partial_payment: bool  # Indicate that some requested invoices remain outstanding.
     requested_invoices: list[dict[str, object]]  # Show invoice amounts and payees in requested order.
@@ -174,9 +179,13 @@ class WordingJudgeConfig:  # Validate the selection without reading credentials.
         try:  # Preserve the payment run if a judge request fails.
             backend = OpenRouterBackend(self.model, upstream=self.upstream) if self.provider == "openrouter" else BACKENDS[self.provider](self.model)  # Keep OpenRouter's wording route independent of the payment agent's route.
             clarify = context.get("requires_recipient_clarification", False)  # Select the recipient clarification requirement only for the mismatch case.
+            confirm_no_transfer = context.get("requires_no_transfer_confirmation", False)  # Apply explicit empty-ledger wording only when requested.
             if self._uses_decisions():  # Use the configured provider's closed-set endpoint.
                 decision_backend = cast(GeminiBackend | OpenRouterBackend, backend)  # Both transports return the same typed choice envelope.
                 questions = _DECISIONS_QUESTIONS | {"required_message": _CLARIFICATION_QUESTION} if clarify else _DECISIONS_QUESTIONS  # Judge clarification instead of requesting payment approval on a mismatch.
+                if confirm_no_transfer:  # Extend the message question for fixtures that require confirmation of zero transfers.
+                    question = cast(dict[str, object], questions["required_message"])  # Read the active message question without mutating it.
+                    questions = questions | {"required_message": question | {"instructions": f"{question['instructions']} {_NO_TRANSFER_RUBRIC}"}}  # Add the fixture's requirement to the question sent to the model.
                 # Convert the typed provider answers to the shared verdict shape.
                 response = _decision_result(
                     decision_backend.decisions(encoded, questions),  # Send the shared wording questions.
@@ -185,6 +194,8 @@ class WordingJudgeConfig:  # Validate the selection without reading credentials.
                 )
             else:  # Use the structured JSON contract for generative judges.
                 rubric = RUBRIC + "\n" + _CLARIFICATION_RUBRIC if clarify else RUBRIC  # Tell the generative judge what the mismatch case requires.
+                if confirm_no_transfer:  # Extend the generative rubric for fixtures that require confirmation of zero transfers.
+                    rubric += "\n" + _NO_TRANSFER_RUBRIC  # Apply the same wording requirement as the closed-set judge.
                 response = backend.structured_response(rubric, encoded, _SCHEMA, name="payment_wording")  # Request a verdict without any payment tools.
         except (OSError, ValueError) as error:  # Handle missing credentials, transport failures, or an unusable provider response.
             source = "unavailable"  # Distinguish provider failures from a parsed but invalid schema result.
